@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:get/get.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../controllers/auth_controller.dart';
 
 /// Yeni Ürün / Stok Ekleme Ekranı.
 /// IT Yetkilileri envantere yeni cihazlar (laptop, monitör, aksesuar vb.) eklemek için bu formu kullanır.
 class UrunEkleScreen extends StatefulWidget {
-  final Map<String, dynamic> kullanici;
-
-  const UrunEkleScreen({super.key, required this.kullanici});
+  const UrunEkleScreen({super.key});
 
   @override
   State<UrunEkleScreen> createState() => _UrunEkleScreenState();
@@ -17,7 +17,7 @@ class UrunEkleScreen extends StatefulWidget {
 class _UrunEkleScreenState extends State<UrunEkleScreen>
     with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _cihazKoduController = TextEditingController();
+  final TextEditingController _cihazKoduController = TextEditingController(text: 'CLK-');
   final TextEditingController _markaModelController = TextEditingController();
 
   List<Map<String, dynamic>> _kategoriler = [];
@@ -180,7 +180,7 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
               ),
               actions: [
                 TextButton(
-                  onPressed: isSaving ? null : () => Navigator.pop(context),
+                  onPressed: isSaving ? null : () => Get.back(),
                   child: const Text('İptal', style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
                 ),
                 TextButton(
@@ -233,7 +233,7 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                              }
 
                             if (mounted) {
-                              Navigator.pop(context);
+                              Get.back();
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text('"$ad" kategorisi başarıyla eklendi!'),
@@ -326,7 +326,7 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
         await client.from('tbl_islem_gecmisi').insert({
           'islem_tipi': 'STOK_EKLE',
           'cihaz_id': yeniCihaz['cihaz_id'],
-          'islem_yapan_id': widget.kullanici['kullanici_id'],
+          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'],
         });
 
         if (mounted) {
@@ -355,7 +355,7 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
             ),
           );
           
-          Navigator.pop(context); // Önceki sayfaya (Dashboard) dön
+          Get.back(); // Önceki sayfaya dön
         }
       } catch (e) {
         if (mounted) {
@@ -392,7 +392,7 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: AppColors.celikelGold, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Get.back(),
         ),
       ),
       body: Stack(
@@ -451,12 +451,14 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                             CustomTextField(
                               controller: _cihazKoduController,
                               label: 'Cihaz Kodu',
-                              hint: 'Örn: CNV-LPT-010',
+                              hint: 'Örn: CLK-MON-001',
                               prefixIcon: Icons.qr_code_scanner_rounded,
                               textInputAction: TextInputAction.next,
+                              inputFormatters: [CihazKoduFormatter()],
+                              textCapitalization: TextCapitalization.characters,
                               validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return 'Lütfen benzersiz bir cihaz kodu girin';
+                                if (value == null || value.trim().isEmpty || value.trim() == 'CLK-') {
+                                  return 'Lütfen geçerli bir cihaz kodu girin';
                                 }
                                 return null;
                               },

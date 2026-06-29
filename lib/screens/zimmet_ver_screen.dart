@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../controllers/auth_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
 class ZimmetVerScreen extends StatefulWidget {
-  final Map<String, dynamic> kullanici;
-
-  const ZimmetVerScreen({super.key, required this.kullanici});
+  const ZimmetVerScreen({super.key});
 
   @override
   State<ZimmetVerScreen> createState() => _ZimmetVerScreenState();
@@ -112,7 +112,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
           'islem_tipi': 'ZIMMET',
           'kullanici_id': personelId,
           'cihaz_id': cihazId,
-          'islem_yapan_id': widget.kullanici['kullanici_id'] // İşlemi yapan IT admin ID'si
+          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'] // İşlemi yapan IT admin ID'si
         });
 
         if (mounted) {
@@ -142,7 +142,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
             ),
           );
           
-          Navigator.pop(context); // İşlem başarılı olduğundan önceki sayfaya (Dashboard) dön
+          Get.back(); // İşlem başarılı olduğundan önceki sayfaya (Dashboard) dön
         }
       } catch (e) {
         if (mounted) {
@@ -188,7 +188,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: AppColors.celikelGold, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Get.back(),
         ),
       ),
       body: Stack(

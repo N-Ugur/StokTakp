@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 
 // ─── Animasyonlu Arka Plan (Görsel Derinlik / Devre Kartı Deseni) ─────────────────
@@ -205,6 +206,8 @@ class CustomTextField extends StatefulWidget {
   final String? Function(String?)? validator; // Validasyon/kontrol fonksiyonu
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onFieldSubmitted;
+  final List<TextInputFormatter>? inputFormatters; // Giriş formatlayıcılar
+  final TextCapitalization textCapitalization; // Otomatik büyük harf vb.
 
   const CustomTextField({
     super.key,
@@ -217,6 +220,8 @@ class CustomTextField extends StatefulWidget {
     this.validator,
     this.textInputAction,
     this.onFieldSubmitted,
+    this.inputFormatters,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   @override
@@ -307,6 +312,8 @@ class _CustomTextFieldState extends State<CustomTextField>
               validator: widget.validator,
               textInputAction: widget.textInputAction,
               onFieldSubmitted: widget.onFieldSubmitted,
+              inputFormatters: widget.inputFormatters,
+              textCapitalization: widget.textCapitalization,
               style: const TextStyle(
                 fontFamily: 'Inter',
                 color: AppColors.textPrimary,
@@ -348,6 +355,39 @@ class _CustomTextFieldState extends State<CustomTextField>
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Cihaz kodunun (Seri No) 'CLK-' ile başlamasını ve tamamen büyük harf olmasını
+/// zorunlu kılan özel giriş formatlayıcı.
+class CihazKoduFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    String text = newValue.text.toUpperCase();
+    
+    // Eğer metin CLK- ile başlamıyorsa, otomatik ekle
+    if (!text.startsWith('CLK-')) {
+      if (text.length < 4) {
+        text = 'CLK-';
+      } else {
+        text = 'CLK-${text.replaceAll('CLK-', '')}';
+      }
+    }
+    
+    // İmleç (cursor) konumunu koru (en az 4. karakterden sonra olmasını sağla)
+    int offset = newValue.selection.baseOffset;
+    if (offset < 4) {
+      offset = 4;
+    }
+    if (offset > text.length) {
+      offset = text.length;
+    }
+    
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
 }

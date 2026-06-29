@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../controllers/auth_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
 class IadeArizaAlScreen extends StatefulWidget {
-  final Map<String, dynamic> kullanici;
-
-  const IadeArizaAlScreen({super.key, required this.kullanici});
+  const IadeArizaAlScreen({super.key});
 
   @override
   State<IadeArizaAlScreen> createState() => _IadeArizaAlScreenState();
@@ -132,17 +132,35 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
           'iade_tarihi': DateTime.now().toIso8601String(),
         }).eq('zimmet_id', zimmetId);
 
-        // 2. ADIM: Cihaz durumunu 'Normal' (boşta/depoda) veya 'Arızalı' olarak güncelle
-        await Supabase.instance.client.from('tbl_cihaz').update({
+        // Depoları çekip uygun depo ID'lerini bulalım
+        final depolar = await Supabase.instance.client.from('tbl_depo').select('*');
+        int? hedefDepoId;
+        for (var d in depolar) {
+          final depoAdi = d['depo_adi'].toString().toLowerCase();
+          if (cihazYeniDurum == 'Normal' && depoAdi == 'normal') {
+            hedefDepoId = d['depo_id'] as int;
+            break;
+          } else if (cihazYeniDurum == 'Arızalı' && (depoAdi == 'arızalı' || depoAdi == 'arizali')) {
+            hedefDepoId = d['depo_id'] as int;
+            break;
+          }
+        }
+
+        // 2. ADIM: Cihaz durumunu ve deposunu güncelle
+        final Map<String, dynamic> cihazGuncelleme = {
           'durum': cihazYeniDurum
-        }).eq('cihaz_id', cihazId);
+        };
+        if (hedefDepoId != null) {
+          cihazGuncelleme['bulundugu_depo_id'] = hedefDepoId;
+        }
+        await Supabase.instance.client.from('tbl_cihaz').update(cihazGuncelleme).eq('cihaz_id', cihazId);
 
         // 3. ADIM: İşlem geçmişi tablosuna işlem kaydını yaz
         await Supabase.instance.client.from('tbl_islem_gecmisi').insert({
           'islem_tipi': islemTuruDb,
           'kullanici_id': kullaniciId,
           'cihaz_id': cihazId,
-          'islem_yapan_id': widget.kullanici['kullanici_id']
+          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id']
         });
 
         // 4. ADIM: Arızalı iade durumunda ariza_takip tablosuna yeni bir arıza kaydı oluştur
@@ -197,7 +215,7 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
             ),
           );
 
-          Navigator.pop(context);
+          Get.back();
         }
       } catch (e) {
         if (mounted) {
@@ -243,7 +261,7 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: AppColors.celikelGold, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Get.back(),
         ),
       ),
       body: Stack(

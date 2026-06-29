@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../controllers/auth_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -10,9 +12,7 @@ import 'package:excel/excel.dart' hide Border;
 /// yönetebilmesini sağlayan ekran.
 class KullaniciYonetimScreen extends StatefulWidget {
   /// Giriş yapan aktif kullanıcının bilgileri (kendisini listede silmesini engellemek için kullanılır)
-  final Map<String, dynamic> kullanici;
-
-  const KullaniciYonetimScreen({super.key, required this.kullanici});
+  const KullaniciYonetimScreen({super.key});
 
   @override
   State<KullaniciYonetimScreen> createState() => _KullaniciYonetimScreenState();
@@ -229,7 +229,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
       }
 
       if (mounted) {
-        Navigator.pop(context); // Loader'ı kapat
+        Get.back(); // Loader'ı kapat
         _verileriGetir(); // Listeyi yenile
 
         // Detaylı Rapor Penceresi
@@ -262,7 +262,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx),
+                onPressed: () => Get.back(),
                 child: const Text('Tamam', style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelGold, fontWeight: FontWeight.bold)),
               ),
             ],
@@ -271,7 +271,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
       }
     } catch (e) {
       if (mounted) {
-        Navigator.pop(context); // Dialog açıksa kapat
+        Get.back(); // Dialog açıksa kapat
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Dosya işlenirken hata oluştu: $e'),
@@ -409,7 +409,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
     }
 
     if (mounted) {
-      Navigator.pop(context); // Yükleniyor spinner'ını kapat
+      Get.back(); // Yükleniyor spinner'ını kapat
       _silmeOnayDialog(hedefKullanici, aktifZimmetler);
     }
   }
@@ -539,7 +539,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Get.back(),
             child: Text(
               hasZimmet ? 'Kapat' : 'İptal',
               style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary),
@@ -548,7 +548,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
           if (!hasZimmet)
             TextButton(
               onPressed: () {
-                Navigator.pop(ctx);
+                Get.back();
                 _kullaniciSil(hedefKullanici);
               },
               child: const Text(
@@ -576,7 +576,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
           roller: _roller,
           mevcutKullanicilar: _kullanicilar,
           onKullaniciEklendi: () {
-            Navigator.pop(context);
+            Get.back();
             _verileriGetir();
           },
         );
@@ -604,7 +604,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: AppColors.celikelGold, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Get.back(),
         ),
         actions: [
           IconButton(
@@ -639,7 +639,7 @@ class _KullaniciYonetimScreenState extends State<KullaniciYonetimScreen>
                             itemCount: _kullanicilar.length,
                             itemBuilder: (context, index) {
                               final user = _kullanicilar[index];
-                              final isMe = user['kullanici_id'] == widget.kullanici['kullanici_id'];
+                              final isMe = user['kullanici_id'] == Get.find<AuthController>().kullanici.value!['kullanici_id'];
                               final rolAdi = user['tbl_rol'] != null 
                                   ? user['tbl_rol']['rol_adi'] 
                                   : (user['rol_id'] == 1 ? 'IT Yetkilisi' : 'Normal Personel');

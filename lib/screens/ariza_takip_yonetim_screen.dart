@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../controllers/auth_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
 class ArizaTakipYonetimScreen extends StatefulWidget {
-  final Map<String, dynamic> kullanici;
-
-  const ArizaTakipYonetimScreen({super.key, required this.kullanici});
+  const ArizaTakipYonetimScreen({super.key});
 
   @override
   State<ArizaTakipYonetimScreen> createState() => _ArizaTakipYonetimScreenState();
@@ -152,19 +152,44 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
       String yeniCihazDurumu = 'Arızalı';
       if (yeniTalepDurumu == 'Çözüldü') {
         yeniCihazDurumu = 'Normal';
+      } else if (yeniTalepDurumu == 'CozulduZimmetle') {
+        yeniCihazDurumu = 'Zimmetli';
       } else if (yeniTalepDurumu == 'Hurda') {
         yeniCihazDurumu = 'Hurda';
       }
       
+      // Depoları çekip uygun depo ID'lerini bulalım
+      int? hedefDepoId;
+      if (yeniTalepDurumu != 'CozulduZimmetle') {
+        final depolar = await client.from('tbl_depo').select('*');
+        for (var d in depolar) {
+          final depoAdi = d['depo_adi'].toString().toLowerCase();
+          if (yeniCihazDurumu == 'Normal' && depoAdi == 'normal') {
+            hedefDepoId = d['depo_id'] as int;
+            break;
+          } else if (yeniCihazDurumu == 'Arızalı' && (depoAdi == 'arızalı' || depoAdi == 'arizali')) {
+            hedefDepoId = d['depo_id'] as int;
+            break;
+          } else if (yeniCihazDurumu == 'Hurda' && depoAdi == 'hurda') {
+            hedefDepoId = d['depo_id'] as int;
+            break;
+          }
+        }
+      }
+
       // 1. ADIM: Ariza takip durumunu güncelle
       await client.from('tbl_ariza_takip').update({
-        'talep_durumu': yeniTalepDurumu,
+        'talep_durumu': yeniTalepDurumu == 'CozulduZimmetle' ? 'Çözüldü' : yeniTalepDurumu,
       }).eq('talep_id', talepId);
       
-      // 2. ADIM: Cihaz durumunu güncelle
-      await client.from('tbl_cihaz').update({
+      // 2. ADIM: Cihaz durumunu ve deposunu güncelle
+      final Map<String, dynamic> cihazGuncelleme = {
         'durum': yeniCihazDurumu,
-      }).eq('cihaz_id', cihazId);
+      };
+      if (hedefDepoId != null) {
+        cihazGuncelleme['bulundugu_depo_id'] = hedefDepoId;
+      }
+      await client.from('tbl_cihaz').update(cihazGuncelleme).eq('cihaz_id', cihazId);
       
       // 3. ADIM: Cihazın üzerindeki aktif zimmeti pasife al (fiziksel olarak kullanıcıdan çıktığı veya tamir edildiği için)
       await client.from('tbl_zimmet').update({
@@ -172,29 +197,46 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
         'iade_tarihi': DateTime.now().toIso8601String(),
       }).eq('cihaz_id', cihazId).eq('durum', 'Aktif');
 
+      // 3.5. ADIM: Eğer CozulduZimmetle ise, yeni bir aktif zimmet oluştur
+      if (yeniTalepDurumu == 'CozulduZimmetle') {
+        await client.from('tbl_zimmet').insert({
+          'cihaz_id': cihazId,
+          'kullanici_id': kullaniciId,
+          'durum': 'Aktif'
+        });
+      }
+
       // 4. ADIM: İşlem geçmişine log kaydet
       if (yeniTalepDurumu == 'Çözüldü') {
         await client.from('tbl_islem_gecmisi').insert({
           'islem_tipi': 'IADE',
           'kullanici_id': kullaniciId,
           'cihaz_id': cihazId,
-          'islem_yapan_id': widget.kullanici['kullanici_id'],
+          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'],
+        });
+      } else if (yeniTalepDurumu == 'CozulduZimmetle') {
+        await client.from('tbl_islem_gecmisi').insert({
+          'islem_tipi': 'ZIMMET',
+          'kullanici_id': kullaniciId,
+          'cihaz_id': cihazId,
+          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'],
         });
       } else if (yeniTalepDurumu == 'Hurda') {
         await client.from('tbl_islem_gecmisi').insert({
           'islem_tipi': 'ARIZA',
           'kullanici_id': kullaniciId,
           'cihaz_id': cihazId,
-          'islem_yapan_id': widget.kullanici['kullanici_id'],
+          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'],
         });
       }
 
       if (mounted) {
         setState(() => _isActionLoading = false);
-        Navigator.pop(context); // BottomSheet'i kapat
+        Get.back(); // BottomSheet'i kapat
+        String durumMesaji = yeniTalepDurumu == 'CozulduZimmetle' ? 'Çözüldü ve Tekrar Zimmetlendi' : yeniTalepDurumu;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Talep başarıyla güncellendi ($yeniTalepDurumu)'),
+            content: Text('Talep başarıyla güncellendi ($durumMesaji)'),
             backgroundColor: AppColors.bgCard,
           ),
         );
@@ -203,7 +245,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
     } catch (e) {
       if (mounted) {
         setState(() => _isActionLoading = false);
-        Navigator.pop(context);
+        Get.back();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Güncelleme hatası: $e')),
         );
@@ -351,43 +393,64 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                   if (durum == 'Açık' || durum == 'Serviste') ...[
                     _isActionLoading
                         ? const Center(child: CircularProgressIndicator(color: AppColors.celikelGold))
-                        : Row(
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // Servise Gönder (Sadece Açık durumdaysa)
-                              if (durum == 'Açık') ...[
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    icon: const Icon(Icons.local_shipping_outlined, size: 18),
-                                    label: const Text('Servise Gönder'),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: Colors.orange,
-                                      side: const BorderSide(color: Colors.orange),
-                                      padding: const EdgeInsets.symmetric(vertical: 14),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                              Row(
+                                children: [
+                                  // Servise Gönder (Sadece Açık durumdaysa)
+                                  if (durum == 'Açık') ...[
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                                        label: const Text('Servise Gönder'),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: Colors.orange,
+                                          side: const BorderSide(color: Colors.orange),
+                                          padding: const EdgeInsets.symmetric(vertical: 14),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                        ),
+                                        onPressed: () => _updateTicketStatus(talep, 'Serviste'),
                                       ),
                                     ),
-                                    onPressed: () => _updateTicketStatus(talep, 'Serviste'),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                              ],
+                                    const SizedBox(width: 12),
+                                  ],
 
-                              // Çözüldü (Depoya Al)
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  icon: const Icon(Icons.check_circle_outline, size: 18, color: AppColors.celikelDarkest),
-                                  label: const Text('Çözüldü (Depoya Al)'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.success,
-                                    foregroundColor: AppColors.celikelDarkest,
-                                    padding: const EdgeInsets.symmetric(vertical: 14),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
+                                  // Çözüldü (Depoya Al)
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      icon: const Icon(Icons.check_circle_outline, size: 18, color: AppColors.celikelDarkest),
+                                      label: const Text('Çözüldü (Depoya Al)'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.success,
+                                        foregroundColor: AppColors.celikelDarkest,
+                                        padding: const EdgeInsets.symmetric(vertical: 14),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                      ),
+                                      onPressed: () => _updateTicketStatus(talep, 'Çözüldü'),
                                     ),
                                   ),
-                                  onPressed: () => _updateTicketStatus(talep, 'Çözüldü'),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              
+                              // Aynı Kişiye Zimmetle
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.assignment_turned_in_outlined, size: 18, color: AppColors.celikelDarkest),
+                                label: const Text('Aynı Kişiye Tekrar Zimmetle'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.celikelGold,
+                                  foregroundColor: AppColors.celikelDarkest,
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
+                                onPressed: () => _updateTicketStatus(talep, 'CozulduZimmetle'),
                               ),
                             ],
                           ),
@@ -427,7 +490,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                                 ),
                                 TextButton(
                                   onPressed: () {
-                                    Navigator.pop(dialogCtx); // Onay dialogunu kapat
+                                    Get.back(); // Onay dialogunu kapat
                                     _updateTicketStatus(talep, 'Hurda');
                                   },
                                   child: const Text('Evet, Hurda yap', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
@@ -467,7 +530,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: AppColors.celikelGold, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Get.back(),
         ),
         bottom: TabBar(
           controller: _tabController,

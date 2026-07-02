@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../controllers/auth_controller.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../controllers/cihaz_controller.dart';
+import '../controllers/depo_kategori_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -21,6 +22,9 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _cihazKoduController = TextEditingController();
   final TextEditingController _markaModelController = TextEditingController();
+
+  final CihazController _cihazController = Get.find<CihazController>();
+  final DepoKategoriController _depoKategoriController = Get.put(DepoKategoriController());
 
   List<Map<String, dynamic>> _kategoriler = [];
   List<Map<String, dynamic>> _depolar = [];
@@ -46,8 +50,6 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
     _markaModelController.text = widget.cihaz['marka_model'] ?? '';
     _secilenDurum = widget.cihaz['durum'] ?? 'Normal';
 
-    _formVerileriniGetir();
-
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -56,6 +58,8 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
       CurvedAnimation(parent: _animController, curve: Curves.easeOut),
     );
     _animController.forward();
+    // Build tamamlandıktan sonra form verilerini yükle
+    WidgetsBinding.instance.addPostFrameCallback((_) => _formVerileriniGetir());
   }
 
   @override
@@ -69,18 +73,12 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
   /// Veritabanındaki aktif kategori (`tbl_kategori`) ve depoları (`tbl_depo`) asenkron olarak çeker.
   Future<void> _formVerileriniGetir() async {
     try {
-      final client = Supabase.instance.client;
-
-      // Kategorileri ve depoları eş zamanlı sorgula
-      final results = await Future.wait([
-        client.from('tbl_kategori').select('*').order('kategori_adi'),
-        client.from('tbl_depo').select('*').order('depo_adi'),
-      ]);
+      await _depoKategoriController.verileriYukle();
 
       if (mounted) {
         setState(() {
-          _kategoriler = List<Map<String, dynamic>>.from(results[0]);
-          _depolar = List<Map<String, dynamic>>.from(results[1]);
+          _kategoriler = List<Map<String, dynamic>>.from(_depoKategoriController.kategoriler);
+          _depolar = List<Map<String, dynamic>>.from(_depoKategoriController.depolar);
 
           // Mevcut kategori değerini eşleştir
           final currentKategoriId = widget.cihaz['kategori_id'];
@@ -265,38 +263,33 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                             return;
                           }
 
-                          final navigator = Navigator.of(context);
-                          final scaffoldMessenger = ScaffoldMessenger.of(context);
-
                           setDialogState(() => isSaving = true);
                           try {
-                            final client = Supabase.instance.client;
-                            final response = await client.from('tbl_kategori').insert({
-                              'kategori_adi': name,
-                              'tur': selectedType,
-                            }).select().single();
-
-                            // Başarılıysa, listeyi yenile ve yeni kategoriyi seç
-                            final yeniKat = response;
-                            await _formVerileriniGetir();
-
-                            if (mounted) {
-                              setState(() {
-                                final found = _kategoriler.where((k) => k['kategori_id'] == yeniKat['kategori_id']);
-                                if (found.isNotEmpty) {
-                                  _secilenKategori = found.first;
-                                }
-                              });
-                              Get.back();
+                            final success = await _depoKategoriController.kategoriEkle(name, selectedType);
+                            if (success) {
+                              await _formVerileriniGetir();
+                              if (mounted) {
+                                setState(() {
+                                  final found = _kategoriler.where((k) => k['kategori_adi'].toString().toLowerCase() == name.toLowerCase());
+                                  if (found.isNotEmpty) {
+                                    _secilenKategori = found.first;
+                                  }
+                                });
+                                Get.back();
+                              }
+                            } else {
+                              setDialogState(() => isSaving = false);
                             }
                           } catch (e) {
                             setDialogState(() => isSaving = false);
-                            scaffoldMessenger.showSnackBar(
-                              SnackBar(
-                                content: Text('Kategori eklenirken hata: $e'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Kategori eklenirken hata: $e'),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
                           }
                         },
                   style: ElevatedButton.styleFrom(
@@ -331,35 +324,17 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
       final markaModel = _markaModelController.text.trim();
 
       try {
-        final client = Supabase.instance.client;
+        final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
 
-        // Cihaz kodunun benzersiz (unique) olup olmadığını denetle (kendisi hariç)
-        final mevcutCihaz = await client
-            .from('tbl_cihaz')
-            .select('cihaz_id')
-            .eq('cihaz_kodu', cihazKodu)
-            .neq('cihaz_id', widget.cihaz['cihaz_id'])
-            .maybeSingle();
-
-        if (mevcutCihaz != null) {
-          throw Exception('Bu cihaz koduyla kayıtlı başka bir ürün zaten var.');
-        }
-
-        // Cihazı tbl_cihaz tablosunda güncelle
-        await client.from('tbl_cihaz').update({
-          'cihaz_kodu': cihazKodu,
-          'marka_model': markaModel,
-          'durum': _secilenDurum,
-          'kategori_id': _secilenKategori!['kategori_id'],
-          'bulundugu_depo_id': _secilenDepo!['depo_id'],
-        }).eq('cihaz_id', widget.cihaz['cihaz_id']);
-
-        // Yapılan işlemi geçmiş log tablosuna ekle
-        await client.from('tbl_islem_gecmisi').insert({
-          'islem_tipi': 'CIHAZ_GUNCELLE',
-          'cihaz_id': widget.cihaz['cihaz_id'],
-          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'],
-        });
+        await _cihazController.cihazGuncelle(
+          cihazId: widget.cihaz['cihaz_id'],
+          cihazKodu: cihazKodu,
+          markaModel: markaModel,
+          durum: _secilenDurum,
+          kategoriId: _secilenKategori!['kategori_id'],
+          depoId: _secilenDepo!['depo_id'],
+          itId: itId,
+        );
 
         if (mounted) {
           setState(() => _isSubmitting = false);

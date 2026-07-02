@@ -19,8 +19,8 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
   @override
   void initState() {
     super.initState();
-    // Sayfa açıldığında veritabanından kullanıcının zimmetlerini çeker
-    _zimmetleriGetir();
+    // Build tamamlandıktan sonra veri çek
+    WidgetsBinding.instance.addPostFrameCallback((_) => _zimmetleriGetir());
   }
 
   /// Supabase üzerinden, giriş yapmış personele ait aktif zimmet kayıtlarını

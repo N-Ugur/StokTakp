@@ -56,49 +56,6 @@ class DashboardTab extends StatelessWidget {
             color: Colors.green,
             onTap: () => Get.toNamed(Routes.urunEkle),
           ),
-          const SizedBox(height: 24),
-          const Text(
-            'YÖNETİM & SİSTEM',
-            style: TextStyle(
-              fontFamily: 'Inter',
-              color: AppColors.textHint,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildIslemKarti(
-            icon: Icons.people_alt_rounded,
-            title: 'Kullanıcı Yönetimi',
-            desc: 'Personel ekle, düzenle ve sil',
-            color: Colors.purple,
-            onTap: () => Get.toNamed(Routes.kullaniciYonetim),
-          ),
-          const SizedBox(height: 12),
-          _buildIslemKarti(
-            icon: Icons.category_rounded,
-            title: 'Depo & Kategori Yönetimi',
-            desc: 'Depo alanları ve kategoriler',
-            color: Colors.teal,
-            onTap: () => Get.toNamed(Routes.depoKategoriYonetim),
-          ),
-          const SizedBox(height: 12),
-          _buildIslemKarti(
-            icon: Icons.handyman_rounded,
-            title: 'Arıza Takip Yönetimi',
-            desc: 'Açık arıza ve onarım taleplerini gör',
-            color: Colors.redAccent,
-            onTap: () => Get.toNamed(Routes.arizaTakip),
-          ),
-          const SizedBox(height: 12),
-          _buildIslemKarti(
-            icon: Icons.history_edu_rounded,
-            title: 'İşlem Geçmişi (Excel Raporu)',
-            desc: 'Tüm log kayıtları ve detaylı döküm',
-            color: Colors.indigoAccent,
-            onTap: () => Get.toNamed(Routes.islemGecmisi),
-          ),
         ],
       ),
     );
@@ -142,77 +99,132 @@ class DashboardTab extends StatelessWidget {
   }
 
   Widget _buildIstatistikGrid() {
-    return Obx(() => GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.5,
-          children: [
-            _buildIstatistikKutusu(
-              'Toplam Cihaz',
-              cihazController.totalDevices.value,
-              Icons.devices_rounded,
-              Colors.grey,
-            ),
-            _buildIstatistikKutusu(
-              'Zimmetli',
-              cihazController.assignedDevices.value,
-              Icons.person_pin_rounded,
-              Colors.blue,
-            ),
-            _buildIstatistikKutusu(
-              'Depoda Hazır',
-              cihazController.inStockDevices.value,
-              Icons.inventory_2_rounded,
-              Colors.green,
-            ),
-            _buildIstatistikKutusu(
-              'Arızalı',
-              cihazController.defectiveDevices.value,
-              Icons.build_circle_rounded,
-              Colors.orange,
-            ),
-          ],
-        ));
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth > 700;
+        final crossAxisCount = isWide ? 4 : 2;
+        final childAspectRatio = isWide ? 2.2 : 1.5;
+
+        return Obx(() => GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: crossAxisCount,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: childAspectRatio,
+              children: [
+                _buildIstatistikKutusu(
+                  'Toplam Cihaz',
+                  cihazController.totalDevices.value,
+                  Icons.devices_rounded,
+                  Colors.grey,
+                  isWide,
+                ),
+                _buildIstatistikKutusu(
+                  'Zimmetli',
+                  cihazController.assignedDevices.value,
+                  Icons.person_pin_rounded,
+                  Colors.blue,
+                  isWide,
+                ),
+                _buildIstatistikKutusu(
+                  'Depoda Hazır',
+                  cihazController.inStockDevices.value,
+                  Icons.inventory_2_rounded,
+                  Colors.green,
+                  isWide,
+                ),
+                _buildIstatistikKutusu(
+                  'Arızalı',
+                  cihazController.defectiveDevices.value,
+                  Icons.build_circle_rounded,
+                  Colors.orange,
+                  isWide,
+                ),
+              ],
+            ));
+      },
+    );
   }
 
-  Widget _buildIstatistikKutusu(String title, String value, IconData icon, Color color) {
+  Widget _buildIstatistikKutusu(String title, String value, IconData icon, Color color, bool isWide) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.bgInput,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
+      child: isWide
+          ? Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: color, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        value,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          color: AppColors.textHint,
+                          fontSize: 11,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: color, size: 28),
+                const SizedBox(height: 8),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    color: AppColors.textHint,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'Inter',
-              color: AppColors.textHint,
-              fontSize: 12,
-            ),
-          ),
-        ],
-      ),
     );
   }
+
 
   Widget _buildIslemKarti({
     required IconData icon,

@@ -1,12 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:get/get.dart';
-import '../controllers/auth_controller.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common_widgets.dart';
+import "package:flutter/material.dart";
+import "package:get/get.dart";
+import "../controllers/depo_kategori_controller.dart";
+import "../theme/app_theme.dart";
+import "../widgets/common_widgets.dart";
 
-/// Depo ve Kategori Yönetim Paneli.
-/// IT Yetkilileri (Admin) sistemdeki depoları ve ürün kategorilerini listeler, yeni ekler veya siler.
 class DepoKategoriYonetimScreen extends StatefulWidget {
   const DepoKategoriYonetimScreen({super.key});
 
@@ -17,22 +14,17 @@ class DepoKategoriYonetimScreen extends StatefulWidget {
 class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  
-  List<Map<String, dynamic>> _depolar = [];
-  List<Map<String, dynamic>> _kategoriler = [];
-  Map<int, int> _depoCihazSayilari = {}; // depo_id -> cihaz_sayisi
-  Map<int, int> _kategoriCihazSayilari = {}; // kategori_id -> cihaz_sayisi
-
-  bool _isLoading = true;
+  final DepoKategoriController controller = Get.put(DepoKategoriController());
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(() {
-      setState(() {});
+      if (!_tabController.indexIsChanging) {
+        setState(() {});
+      }
     });
-    _verileriYukle();
   }
 
   @override
@@ -41,394 +33,226 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     super.dispose();
   }
 
-  /// Depoları, kategorileri ve bunlara ait cihaz sayılarını veritabanından asenkron yükler.
-  Future<void> _verileriYukle() async {
-    if (!mounted) return;
-    setState(() => _isLoading = true);
-
-    try {
-      final client = Supabase.instance.client;
-
-      // Depo, kategori ve cihaz referanslarını paralel çek
-      final results = await Future.wait([
-        client.from('tbl_depo').select('*').order('depo_adi'),
-        client.from('tbl_kategori').select('*').order('kategori_adi'),
-        client.from('tbl_cihaz').select('bulundugu_depo_id, kategori_id'),
-      ]);
-
-      final depolarList = List<Map<String, dynamic>>.from(results[0]);
-      final kategorilerList = List<Map<String, dynamic>>.from(results[1]);
-      final cihazlarList = List<Map<String, dynamic>>.from(results[2]);
-
-      // Cihaz sayılarını hesapla
-      final Map<int, int> depoSays = {};
-      final Map<int, int> katSays = {};
-
-      for (var cihaz in cihazlarList) {
-        final depoId = cihaz['bulundugu_depo_id'];
-        final katId = cihaz['kategori_id'];
-        if (depoId != null) {
-          depoSays[depoId] = (depoSays[depoId] ?? 0) + 1;
-        }
-        if (katId != null) {
-          katSays[katId] = (katSays[katId] ?? 0) + 1;
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _depolar = depolarList;
-          _kategoriler = kategorilerList;
-          _depoCihazSayilari = depoSays;
-          _kategoriCihazSayilari = katSays;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Veriler yüklenirken hata oluştu: $e', style: const TextStyle(fontFamily: 'Inter')),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-    }
-  }
-
-  /// Yeni Depo ekleme dialogunu açar.
   void _yeniDepoEkleDialog() {
     final nameController = TextEditingController();
-    bool isSaving = false;
+    final isSaving = false.obs;
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: AppColors.bgCard,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
-              ),
-              title: const Text(
-                'Yeni Depo Ekle',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  color: AppColors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17,
-                ),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Eklemek istediğiniz deponun adını girin:',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  CustomTextField(
-                    controller: nameController,
-                    label: 'Depo Adı',
-                    hint: 'Örn: Şantiye Deposu, Merkez 3. Kat',
-                    prefixIcon: Icons.warehouse_outlined,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving ? null : () => Get.back(),
-                  child: const Text(
-                    'İptal',
-                    style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary),
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          final name = nameController.text.trim();
-                          if (name.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Lütfen geçerli bir depo adı girin.'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
-                            return;
-                          }
+    Get.dialog(
+      Obx(() => AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
+        ),
+        title: const Text(
+          "Yeni Depo Ekle",
+          style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Eklemek istediginiz deponun adini girin:",
+              style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            CustomTextField(
+              controller: nameController,
+              label: "Depo Adi",
+              hint: "Orn: Santiye Deposu, Merkez 3. Kat",
+              prefixIcon: Icons.warehouse_outlined,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: isSaving.value ? null : () => Get.back(),
+            child: const Text("Iptal", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: isSaving.value
+                ? null
+                : () async {
+                    final name = nameController.text.trim();
+                    if (name.isEmpty) {
+                      Get.snackbar("Hata", "Lutfen gecerli bir depo adi girin.");
+                      return;
+                    }
 
-                          setDialogState(() => isSaving = true);
-                          final navigator = Navigator.of(context);
-                          final scaffoldMessenger = ScaffoldMessenger.of(context);
-                          try {
-                            final client = Supabase.instance.client;
-                            await client.from('tbl_depo').insert({
-                              'depo_adi': name,
-                            });
-
-                            await _verileriYukle();
-                            Get.back();
-                          } catch (e) {
-                            setDialogState(() => isSaving = false);
-                            scaffoldMessenger.showSnackBar(
-                              SnackBar(
-                                content: Text('Depo eklenirken hata: $e'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.celikelGold,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2),
-                        )
-                      : const Text(
-                          'Ekle',
-                          style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelDarkest, fontWeight: FontWeight.bold),
-                        ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+                    isSaving.value = true;
+                    final success = await controller.depoEkle(name);
+                    isSaving.value = false;
+                    if (success) {
+                      Get.back();
+                    }
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.celikelGold,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: isSaving.value
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2))
+                : const Text("Ekle", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      )),
     );
   }
 
-  /// Yeni Kategori ekleme dialogunu açar.
   void _yeniKategoriEkleDialog() {
     final nameController = TextEditingController();
-    String selectedType = 'Donanım';
-    bool isSaving = false;
+    final selectedType = "Donanım".obs;
+    final isSaving = false.obs;
 
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: AppColors.bgCard,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
+    Get.dialog(
+      Obx(() => AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
+        ),
+        title: const Text(
+          "Yeni Kategori Ekle",
+          style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Eklemek istediginiz kategori adini ve turunu secin:",
+              style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+            ),
+            const SizedBox(height: 16),
+            CustomTextField(
+              controller: nameController,
+              label: "Kategori Adi",
+              hint: "Orn: Tablet, Yazici, Network",
+              prefixIcon: Icons.category_outlined,
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              "Kategori Turu",
+              style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppColors.bgInput,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
               ),
-              title: const Text(
-                'Yeni Kategori Ekle',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  color: AppColors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 17,
-                ),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Eklemek istediğiniz kategori adını ve türünü seçin:',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
+              alignment: Alignment.center,
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: selectedType.value,
+                  dropdownColor: AppColors.bgCard,
+                  isExpanded: true,
+                  icon: const Padding(
+                    padding: EdgeInsets.only(right: 16),
+                    child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint),
                   ),
-                  const SizedBox(height: 16),
-                  CustomTextField(
-                    controller: nameController,
-                    label: 'Kategori Adı',
-                    hint: 'Örn: Tablet, Yazıcı, Network',
-                    prefixIcon: Icons.category_outlined,
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Kategori Türü',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: AppColors.bgInput,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
-                    ),
-                    alignment: Alignment.center,
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedType,
-                        dropdownColor: AppColors.bgCard,
-                        isExpanded: true,
-                        icon: const Padding(
-                          padding: EdgeInsets.only(right: 16),
-                          child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'Donanım',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Donanım (PC, Mobil, Çevre vb.)',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Sarf Malzeme',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Sarf Malzeme (Ofis, Kağıt vb.)',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Yazılım',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Yazılım (Lisans, OS, SaaS vb.)',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Diğer',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Diğer Malzemeler',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() => selectedType = val);
-                          }
-                        },
+                  items: const [
+                    DropdownMenuItem(
+                      value: "Donanım",
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text("Donanim (PC, Mobil, Cevre vb.)", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontSize: 14)),
                       ),
                     ),
-                  ),
-                ],
+                    DropdownMenuItem(
+                      value: "Sarf Malzeme",
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text("Sarf Malzeme (Ofis, Kagit vb.)", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontSize: 14)),
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: "Yazılım",
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text("Yazilim (Lisans, OS, SaaS vb.)", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontSize: 14)),
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: "Diğer",
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text("Diger Malzemeler", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontSize: 14)),
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      selectedType.value = val;
+                    }
+                  },
+                ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving ? null : () => Get.back(),
-                  child: const Text(
-                    'İptal',
-                    style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary),
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          final name = nameController.text.trim();
-                          if (name.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Lütfen geçerli bir kategori adı girin.'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
-                            return;
-                          }
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: isSaving.value ? null : () => Get.back(),
+            child: const Text("Iptal", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: isSaving.value
+                ? null
+                : () async {
+                    final name = nameController.text.trim();
+                    if (name.isEmpty) {
+                      Get.snackbar("Hata", "Lutfen gecerli bir kategori adi girin.");
+                      return;
+                    }
 
-                          setDialogState(() => isSaving = true);
-                          final navigator = Navigator.of(context);
-                          final scaffoldMessenger = ScaffoldMessenger.of(context);
-                          try {
-                            final client = Supabase.instance.client;
-                            await client.from('tbl_kategori').insert({
-                              'kategori_adi': name,
-                              'tur': selectedType,
-                            });
-
-                            await _verileriYukle();
-                            Get.back();
-                          } catch (e) {
-                            setDialogState(() => isSaving = false);
-                            scaffoldMessenger.showSnackBar(
-                              SnackBar(
-                                content: Text('Kategori eklenirken hata: $e'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.celikelGold,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2),
-                        )
-                      : const Text(
-                          'Ekle',
-                          style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelDarkest, fontWeight: FontWeight.bold),
-                        ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+                    isSaving.value = true;
+                    final success = await controller.kategoriEkle(name, selectedType.value);
+                    isSaving.value = false;
+                    if (success) {
+                      Get.back();
+                    }
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.celikelGold,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: isSaving.value
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2))
+                : const Text("Ekle", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      )),
     );
   }
 
-  /// Bir depoyu siler (Güvenli Kontrollü).
   void _depoSilmeKontrol(Map<String, dynamic> depo) async {
-    final int depoId = depo['depo_id'];
-    final int cihazSayisi = _depoCihazSayilari[depoId] ?? 0;
+    final int depoId = depo["depo_id"];
+    final int cihazSayisi = controller.depoCihazSayilari[depoId] ?? 0;
 
     if (cihazSayisi > 0) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      Get.dialog(
+        AlertDialog(
           backgroundColor: AppColors.bgCard,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: AppColors.error.withValues(alpha: 0.3)),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.error.withValues(alpha: 0.3))),
           title: const Row(
             children: [
               Icon(Icons.warning_amber_rounded, color: AppColors.error),
               SizedBox(width: 10),
-              Text(
-                'Depo Silinemez!',
-                style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
-              ),
+              Text("Depo Silinemez!", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17)),
             ],
           ),
           content: Text(
-            '"${depo['depo_adi']}" deposu silinemez. Bu depoda aktif olarak kayıtlı $cihazSayisi adet cihaz bulunmaktadır. Lütfen depoyu silmeden önce bu cihazların konumlarını/depolarını güncelleyin.',
-            style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+            "\"${depo["depo_adi"]}\" deposu silinemez. Bu depoda aktif olarak kayitli $cihazSayisi adet cihaz bulunmaktadir. Lutfen depoyu silmeden once bu cihazlarin konumlarini/depolarini guncelleyin.",
+            style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13, height: 1.4),
           ),
           actions: [
             TextButton(
               onPressed: () => Get.back(),
-              child: const Text('Tamam', style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelGold, fontWeight: FontWeight.bold)),
+              child: const Text("Tamam", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelGold, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -436,85 +260,59 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
       return;
     }
 
-    // Depoda cihaz yoksa silme onayı
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    Get.dialog(
+      AlertDialog(
         backgroundColor: AppColors.bgCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
-        ),
-        title: const Text(
-          'Depoyu Sil',
-          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
-        ),
-        content: Text(
-          '"${depo['depo_adi']}" deposunu kalıcı olarak silmek istediğinize emin misiniz?',
-          style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2))),
+        title: const Text("Depoyu Sil", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17)),
+        content: Text("\"${depo["depo_adi"]}\" deposunu kalici olarak silmek istediginize emin misiniz?", style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13)),
         actions: [
           TextButton(
             onPressed: () => Get.back(),
-            child: const Text('İptal', style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
+            child: const Text("Iptal", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () async {
               Get.back();
-              _isLoadingGoster();
-              final navigator = Navigator.of(context);
-              final scaffoldMessenger = ScaffoldMessenger.of(context);
-              try {
-                await Supabase.instance.client.from('tbl_depo').delete().eq('depo_id', depoId);
-                await _verileriYukle();
-                Get.back(); // Loader kapat
-              } catch (e) {
-                Get.back(); // Loader kapat
-                scaffoldMessenger.showSnackBar(
-                  SnackBar(content: Text('Depo silinirken hata: $e'), backgroundColor: AppColors.error),
-                );
+              _loaderGoster();
+              final success = await controller.depoSil(depoId);
+              Get.back(); // Loader kapat
+              if (success) {
+                Get.snackbar("Basarili", "Depo silindi");
               }
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            child: const Text('Sil', style: TextStyle(fontFamily: 'Inter', color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text("Sil", style: TextStyle(fontFamily: "Inter", color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 
-  /// Bir kategoriyi siler (Güvenli Kontrollü).
   void _kategoriSilmeKontrol(Map<String, dynamic> kat) async {
-    final int katId = kat['kategori_id'];
-    final int cihazSayisi = _kategoriCihazSayilari[katId] ?? 0;
+    final int katId = kat["kategori_id"];
+    final int cihazSayisi = controller.kategoriCihazSayilari[katId] ?? 0;
 
     if (cihazSayisi > 0) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      Get.dialog(
+        AlertDialog(
           backgroundColor: AppColors.bgCard,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: AppColors.error.withValues(alpha: 0.3)),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.error.withValues(alpha: 0.3))),
           title: const Row(
             children: [
               Icon(Icons.warning_amber_rounded, color: AppColors.error),
               SizedBox(width: 10),
-              Text(
-                'Kategori Silinemez!',
-                style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
-              ),
+              Text("Kategori Silinemez!", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17)),
             ],
           ),
           content: Text(
-            '"${kat['kategori_adi']}" kategorisi silinemez. Bu kategoriye ait $cihazSayisi adet cihaz bulunmaktadır. Lütfen kategoriyi silmeden önce bu cihazların kategorilerini güncelleyin.',
-            style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+            "\"${kat["kategori_adi"]}\" kategorisi silinemez. Bu kategoriye ait $cihazSayisi adet cihaz bulunmaktadir. Lutfen kategoriyi silmeden once bu cihazlarin kategorilerini guncelleyin.",
+            style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13, height: 1.4),
           ),
           actions: [
             TextButton(
               onPressed: () => Get.back(),
-              child: const Text('Tamam', style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelGold, fontWeight: FontWeight.bold)),
+              child: const Text("Tamam", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelGold, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -522,60 +320,39 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
       return;
     }
 
-    // Kategoride cihaz yoksa silme onayı
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    Get.dialog(
+      AlertDialog(
         backgroundColor: AppColors.bgCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
-        ),
-        title: const Text(
-          'Kategoriyi Sil',
-          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
-        ),
-        content: Text(
-          '"${kat['kategori_adi']}" kategorisini kalıcı olarak silmek istediğinize emin misiniz?',
-          style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2))),
+        title: const Text("Kategoriyi Sil", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 17)),
+        content: Text("\"${kat["kategori_adi"]}\" kategorisini kalici olarak silmek istediginize emin misiniz?", style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13)),
         actions: [
           TextButton(
             onPressed: () => Get.back(),
-            child: const Text('İptal', style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
+            child: const Text("Iptal", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () async {
               Get.back();
-              _isLoadingGoster();
-              final navigator = Navigator.of(context);
-              final scaffoldMessenger = ScaffoldMessenger.of(context);
-              try {
-                await Supabase.instance.client.from('tbl_kategori').delete().eq('kategori_id', katId);
-                await _verileriYukle();
-                Get.back(); // Loader kapat
-              } catch (e) {
-                Get.back(); // Loader kapat
-                scaffoldMessenger.showSnackBar(
-                  SnackBar(content: Text('Kategori silinirken hata: $e'), backgroundColor: AppColors.error),
-                );
+              _loaderGoster();
+              final success = await controller.kategoriSil(katId);
+              Get.back(); // Loader kapat
+              if (success) {
+                Get.snackbar("Basarili", "Kategori silindi");
               }
             },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            child: const Text('Sil', style: TextStyle(fontFamily: 'Inter', color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text("Sil", style: TextStyle(fontFamily: "Inter", color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 
-  void _isLoadingGoster() {
-    showDialog(
-      context: context,
+  void _loaderGoster() {
+    Get.dialog(
+      const Center(child: CircularProgressIndicator(color: AppColors.celikelGold)),
       barrierDismissible: false,
-      builder: (ctx) => const Center(
-        child: CircularProgressIndicator(color: AppColors.celikelGold),
-      ),
     );
   }
 
@@ -588,13 +365,8 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
         elevation: 0,
         centerTitle: true,
         title: const Text(
-          'Depo & Kategori Yönetimi',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
+          "Depo & Kategori Yonetimi",
+          style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w600),
         ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.celikelGold, size: 20),
@@ -605,25 +377,28 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           indicatorColor: AppColors.celikelGold,
           labelColor: AppColors.celikelGold,
           unselectedLabelColor: AppColors.textSecondary,
-          labelStyle: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.bold, fontSize: 13),
+          labelStyle: const TextStyle(fontFamily: "Inter", fontWeight: FontWeight.bold, fontSize: 13),
           tabs: const [
-            Tab(text: 'DEPOLAR', icon: Icon(Icons.warehouse_rounded, size: 20)),
-            Tab(text: 'KATEGORİLER', icon: Icon(Icons.category_rounded, size: 20)),
+            Tab(text: "DEPOLAR", icon: Icon(Icons.warehouse_rounded, size: 20)),
+            Tab(text: "KATEGORILER", icon: Icon(Icons.category_rounded, size: 20)),
           ],
         ),
       ),
       body: Stack(
         children: [
           const Positioned.fill(child: AnimatedParticleBackground()),
-          _isLoading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.celikelGold))
-              : TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildDepolarTab(),
-                    _buildKategorilerTab(),
-                  ],
-                ),
+          Obx(() {
+            if (controller.isLoading.value) {
+              return const Center(child: CircularProgressIndicator(color: AppColors.celikelGold));
+            }
+            return TabBarView(
+              controller: _tabController,
+              children: [
+                _buildDepolarTab(),
+                _buildKategorilerTab(),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -638,13 +413,13 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Kayıtlı Depo Listesi',
-                style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
+                "Kayitli Depo Listesi",
+                style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
               ),
               ElevatedButton.icon(
                 onPressed: _yeniDepoEkleDialog,
                 icon: const Icon(Icons.add_rounded, color: AppColors.celikelDarkest, size: 18),
-                label: const Text('Depo Ekle', style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
+                label: const Text("Depo Ekle", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.celikelGold,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -654,47 +429,47 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            physics: const BouncingScrollPhysics(),
-            itemCount: _depolar.length,
-            itemBuilder: (context, index) {
-              final depo = _depolar[index];
-              final int depoId = depo['depo_id'];
-              final int count = _depoCihazSayilari[depoId] ?? 0;
-              final isDefault = depo['depo_adi'] == 'Normal';
+          child: Obx(() => ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                physics: const BouncingScrollPhysics(),
+                itemCount: controller.depolar.length,
+                itemBuilder: (context, index) {
+                  final depo = controller.depolar[index];
+                  final int depoId = depo["depo_id"];
+                  final int count = controller.depoCihazSayilari[depoId] ?? 0;
+                  final isDefault = depo["depo_adi"] == "Normal" || depo["depo_adi"] == "Ariza Deposu" || depo["depo_adi"] == "Arıza Deposu";
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.1)),
-                ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFF1E3A4A),
-                    child: Icon(Icons.warehouse_rounded, color: AppColors.celikelGold, size: 20),
-                  ),
-                  title: Text(
-                    isDefault ? 'Depoda (Merkez Depo)' : depo['depo_adi'],
-                    style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    '$count cihaz konumlandırıldı',
-                    style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 12),
-                  ),
-                  trailing: isDefault
-                      ? const Icon(Icons.lock_outline_rounded, color: AppColors.textHint, size: 18)
-                      : IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-                          onPressed: () => _depoSilmeKontrol(depo),
-                        ),
-                ),
-              );
-            },
-          ),
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgCard,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.1)),
+                    ),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFF1E3A4A),
+                        child: Icon(Icons.warehouse_rounded, color: AppColors.celikelGold, size: 20),
+                      ),
+                      title: Text(
+                        depo["depo_adi"] == "Normal" ? "Depoda (Merkez Depo)" : depo["depo_adi"],
+                        style: const TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 14),
+                      ),
+                      subtitle: Text(
+                        "$count cihaz konumlandirildi",
+                        style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                      trailing: isDefault
+                          ? const Icon(Icons.lock_outline_rounded, color: AppColors.textHint, size: 18)
+                          : IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
+                              onPressed: () => _depoSilmeKontrol(depo),
+                            ),
+                    ),
+                  );
+                },
+              )),
         ),
       ],
     );
@@ -709,13 +484,13 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Kayıtlı Kategori Listesi',
-                style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
+                "Kayitli Kategori Listesi",
+                style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
               ),
               ElevatedButton.icon(
                 onPressed: _yeniKategoriEkleDialog,
                 icon: const Icon(Icons.add_rounded, color: AppColors.celikelDarkest, size: 18),
-                label: const Text('Kategori Ekle', style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
+                label: const Text("Kategori Ekle", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.celikelGold,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -725,44 +500,44 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            physics: const BouncingScrollPhysics(),
-            itemCount: _kategoriler.length,
-            itemBuilder: (context, index) {
-              final kat = _kategoriler[index];
-              final int katId = kat['kategori_id'];
-              final int count = _kategoriCihazSayilari[katId] ?? 0;
+          child: Obx(() => ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                physics: const BouncingScrollPhysics(),
+                itemCount: controller.kategoriler.length,
+                itemBuilder: (context, index) {
+                  final kat = controller.kategoriler[index];
+                  final int katId = kat["kategori_id"];
+                  final int count = controller.kategoriCihazSayilari[katId] ?? 0;
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.1)),
-                ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFF1E3A4A),
-                    child: Icon(Icons.category_rounded, color: AppColors.celikelGold, size: 20),
-                  ),
-                  title: Text(
-                    kat['kategori_adi'],
-                    style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    'Tür: ${kat['tur']} • $count cihaz var',
-                    style: const TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 12),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-                    onPressed: () => _kategoriSilmeKontrol(kat),
-                  ),
-                ),
-              );
-            },
-          ),
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgCard,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.1)),
+                    ),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFF1E3A4A),
+                        child: Icon(Icons.category_rounded, color: AppColors.celikelGold, size: 20),
+                      ),
+                      title: Text(
+                        kat["kategori_adi"],
+                        style: const TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 14),
+                      ),
+                      subtitle: Text(
+                        "Tur: ${kat["tur"]} • $count cihaz var",
+                        style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
+                        onPressed: () => _kategoriSilmeKontrol(kat),
+                      ),
+                    ),
+                  );
+                },
+              )),
         ),
       ],
     );

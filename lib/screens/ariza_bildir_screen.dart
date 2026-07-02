@@ -36,7 +36,8 @@ class _ArizaBildirScreenState extends State<ArizaBildirScreen>
     _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
         CurvedAnimation(parent: _animController, curve: Curves.easeOut));
     _animController.forward();
-    _aktifZimmetleriGetir();
+    // Build tamamlandıktan sonra aktif zimmetleri yükle
+    WidgetsBinding.instance.addPostFrameCallback((_) => _aktifZimmetleriGetir());
   }
 
   @override

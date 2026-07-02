@@ -111,7 +111,7 @@ class CelikelEnvanterApp extends StatelessWidget {
         ),
         GetPage(
           name: Routes.islemGecmisi,
-          page: () => const IslemGecmisiScreen(),
+          page: () => IslemGecmisiScreen(),
         ),
       ],
     );

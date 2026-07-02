@@ -17,7 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _sicilController = TextEditingController();
   final _sifreController = TextEditingController();
-  
+
   // GetX Auth Controller
   final AuthController _authController = Get.find<AuthController>();
 
@@ -30,12 +30,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _girisYap() {
     if (!_formKey.currentState!.validate()) return;
-    
+
     // AuthController üzerinden giriş işlemini tetikliyoruz
-    _authController.girisYap(
-      _sicilController.text,
-      _sifreController.text,
-    );
+    _authController.girisYap(_sicilController.text, _sifreController.text);
   }
 
   @override
@@ -189,7 +186,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               offset: const Offset(0, 20),
                             ),
                             BoxShadow(
-                              color: AppColors.celikelGold.withValues(alpha: 0.06),
+                              color: AppColors.celikelGold.withValues(
+                                alpha: 0.06,
+                              ),
                               blurRadius: 60,
                               spreadRadius: -5,
                             ),
@@ -241,7 +240,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               CustomTextField(
                                 controller: _sicilController,
                                 label: 'SİCİL NO',
-                                hint: "Sicil no'nuz veya 'admin'",
+                                hint: "Sicil no'nuz",
                                 prefixIcon: Icons.badge_outlined,
                                 keyboardType: TextInputType.text,
                                 textInputAction: TextInputAction.next,
@@ -281,7 +280,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
                               // Hata mesajı (Obx ile dinleniyor)
                               Obx(() {
-                                if (_authController.errorMessage.value != null) {
+                                if (_authController.errorMessage.value !=
+                                    null) {
                                   return Container(
                                     margin: const EdgeInsets.only(top: 8),
                                     padding: const EdgeInsets.symmetric(
@@ -289,10 +289,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                       vertical: 12,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.error.withValues(alpha: 0.1),
+                                      color: AppColors.error.withValues(
+                                        alpha: 0.1,
+                                      ),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: AppColors.error.withValues(alpha: 0.3),
+                                        color: AppColors.error.withValues(
+                                          alpha: 0.3,
+                                        ),
                                       ),
                                     ),
                                     child: Row(
@@ -348,7 +352,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             'v1.0 (GetX)',
                             style: TextStyle(
                               fontFamily: 'Inter',
-                              color: AppColors.celikelGold.withValues(alpha: 0.5),
+                              color: AppColors.celikelGold.withValues(
+                                alpha: 0.5,
+                              ),
                               fontSize: 10,
                             ),
                             textAlign: TextAlign.center,
@@ -411,7 +417,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Image.asset(
-                'assets/images/celikel_logo.jpg',
+                'assets/images/celikel_gercek_logo.jpg',
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) {
                   return const Icon(

@@ -39,8 +39,10 @@ class _PersonelAnaSayfaScreenState extends State<PersonelAnaSayfaScreen> {
       _bildirimController = Get.find<BildirimController>();
     }
 
-    _personelController.fetchCihazlarim();
-    _bildirimController.fetchPersonelBildirimler();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _personelController.fetchCihazlarim();
+      _bildirimController.fetchPersonelBildirimler();
+    });
   }
 
   void _cikisYap() {

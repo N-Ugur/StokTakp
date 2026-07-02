@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/zimmet_controller.dart';
+import '../controllers/cihaz_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:file_picker/file_picker.dart';
+import 'dart:io';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -17,6 +23,8 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _sicilController = TextEditingController();
   final TextEditingController _aciklamaController = TextEditingController();
+  
+  final ZimmetController _zimmetController = Get.find<ZimmetController>();
 
   List<Map<String, dynamic>> _kullaniciCihazlari = [];
   Map<String, dynamic>? _secilenCihaz;
@@ -57,27 +65,11 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
     });
 
     try {
-      // 1. ADIM: Sicil numarasından personelin kullanici_id değerini al
-      final personel = await Supabase.instance.client
-          .from('tbl_kullanici')
-          .select('kullanici_id')
-          .eq('sicil_no', sicil)
-          .maybeSingle();
-
-      if (personel == null) {
-        throw Exception('$sicil numaralı personel bulunamadı.');
-      }
-
-      // 2. ADIM: Personelin üzerine kayıtlı olan AKTİF zimmetleri ve bunlara bağlı cihaz detaylarını sorgula
-      final response = await Supabase.instance.client
-          .from('tbl_zimmet')
-          .select('*, tbl_cihaz(*)')
-          .eq('kullanici_id', personel['kullanici_id'])
-          .eq('durum', 'Aktif');
+      final activeZimmets = await _zimmetController.getPersonelAktifZimmetler(sicil);
 
       if (mounted) {
         setState(() {
-          _kullaniciCihazlari = List<Map<String, dynamic>>.from(response);
+          _kullaniciCihazlari = activeZimmets;
           _isLoading = false;
         });
 
@@ -108,11 +100,6 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
   }
 
   /// Cihaz iade veya arıza alma işlemini tamamlayan ana işlem fonksiyonu.
-  /// 4 farklı alt veritabanı adımını gerçekleştirir:
-  /// 1. tbl_zimmet tablosundaki zimmeti 'Pasif' yapar ve iade tarihini kaydeder.
-  /// 2. tbl_cihaz tablosundaki durum değerini 'Normal' (sağlam iade) ya da 'Arızalı' yapar.
-  /// 3. tbl_islem_gecmisi tablosuna yapılan işlemi log olarak kaydeder.
-  /// 4. Eğer işlem arızalı iade ise, tbl_ariza_takip tablosuna yeni bir kayıt atarak takip başlatır.
   void _islemiTamamla() async {
     if (_formKey.currentState!.validate() && _secilenCihaz != null) {
       setState(() => _isSubmitting = true);
@@ -123,99 +110,79 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
         final cihazId = cihaz['cihaz_id'];
         final kullaniciId = _secilenCihaz!['kullanici_id'];
         final aciklama = _aciklamaController.text.trim();
-        final islemTuruDb = _islemTuru == 'saglam_iade' ? 'IADE' : 'ARIZA';
-        final cihazYeniDurum = _islemTuru == 'saglam_iade' ? 'Normal' : 'Arızalı';
+        final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
 
-        // 1. ADIM: Zimmet tablosunda durumu 'Pasif' yap ve iade_tarihi olarak şu anı ata
-        await Supabase.instance.client.from('tbl_zimmet').update({
-          'durum': 'Pasif',
-          'iade_tarihi': DateTime.now().toIso8601String(),
-        }).eq('zimmet_id', zimmetId);
+        final success = await _zimmetController.iadeAl(
+          zimmetId: zimmetId,
+          cihazId: cihazId,
+          kullaniciId: kullaniciId,
+          islemTuru: _islemTuru,
+          aciklama: aciklama,
+          itId: itId,
+        );
 
-        // Depoları çekip uygun depo ID'lerini bulalım
-        final depolar = await Supabase.instance.client.from('tbl_depo').select('*');
-        int? hedefDepoId;
-        for (var d in depolar) {
-          final depoAdi = d['depo_adi'].toString().toLowerCase();
-          if (cihazYeniDurum == 'Normal' && depoAdi == 'normal') {
-            hedefDepoId = d['depo_id'] as int;
-            break;
-          } else if (cihazYeniDurum == 'Arızalı' && (depoAdi == 'arızalı' || depoAdi == 'arizali')) {
-            hedefDepoId = d['depo_id'] as int;
-            break;
-          }
-        }
+        if (success) {
+          // İstatistikleri ve cihaz listesini de tetikle
+          Get.find<CihazController>().fetchCihazlar();
+          Get.find<CihazController>().fetchStats();
 
-        // 2. ADIM: Cihaz durumunu ve deposunu güncelle
-        final Map<String, dynamic> cihazGuncelleme = {
-          'durum': cihazYeniDurum
-        };
-        if (hedefDepoId != null) {
-          cihazGuncelleme['bulundugu_depo_id'] = hedefDepoId;
-        }
-        await Supabase.instance.client.from('tbl_cihaz').update(cihazGuncelleme).eq('cihaz_id', cihazId);
+          if (mounted) {
+            setState(() => _isSubmitting = false);
 
-        // 3. ADIM: İşlem geçmişi tablosuna işlem kaydını yaz
-        await Supabase.instance.client.from('tbl_islem_gecmisi').insert({
-          'islem_tipi': islemTuruDb,
-          'kullanici_id': kullaniciId,
-          'cihaz_id': cihazId,
-          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id']
-        });
+            final cihazKodu = cihaz['cihaz_kodu'] ?? '';
+            String islemMetni = _islemTuru == 'saglam_iade'
+                ? 'sağlam olarak depoya iade alındı'
+                : 'arızalı olarak Arıza Deposu\'na gönderildi';
 
-        // 4. ADIM: Arızalı iade durumunda ariza_takip tablosuna yeni bir arıza kaydı oluştur
-        if (_islemTuru == 'arizali_iade') {
-          await Supabase.instance.client.from('tbl_ariza_takip').insert({
-            'ariza_aciklamasi': aciklama.isNotEmpty ? aciklama : 'Arıza bildirimi yapıldı',
-            'kullanici_id': kullaniciId,
-            'cihaz_id': cihazId,
-            'talep_durumu': 'Açık' // Yeni arıza talepleri 'Açık' olarak başlar
-          });
-        }
-
-        if (mounted) {
-          setState(() => _isSubmitting = false);
-
-          String islemMetni = _islemTuru == 'saglam_iade'
-              ? 'sağlam olarak depoya iade alındı'
-              : 'arızalı olarak servise yönlendirildi';
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  Icon(
-                    _islemTuru == 'saglam_iade'
-                        ? Icons.check_circle_outline
-                        : Icons.build_circle_outlined,
-                    color: _islemTuru == 'saglam_iade'
-                        ? AppColors.success
-                        : AppColors.warning,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${cihaz['cihaz_kodu']} kodlu cihaz $islemMetni.',
-                      style: const TextStyle(
-                          fontFamily: 'Inter', color: AppColors.textPrimary),
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Row(
+                  children: [
+                    Icon(
+                      _islemTuru == 'saglam_iade'
+                          ? Icons.check_circle_outline
+                          : Icons.build_circle_outlined,
+                      color: _islemTuru == 'saglam_iade'
+                          ? AppColors.success
+                          : AppColors.warning,
                     ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        '$cihazKodu kodlu cihaz $islemMetni.',
+                        style: const TextStyle(
+                            fontFamily: 'Inter', color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+                backgroundColor: AppColors.bgCard,
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                      color: _islemTuru == 'saglam_iade'
+                          ? AppColors.success.withValues(alpha: 0.5)
+                          : AppColors.warning.withValues(alpha: 0.5)),
+                ),
+                duration: const Duration(seconds: 4),
+                action: SnackBarAction(
+                  label: 'Tutanak Oluştur',
+                  textColor: AppColors.celikelGold,
+                  onPressed: () => _iadeBelgesiOlustur(
+                    cihaz: cihaz,
+                    kullaniciId: kullaniciId,
                   ),
-                ],
+                ),
               ),
-              backgroundColor: AppColors.bgCard,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(
-                    color: _islemTuru == 'saglam_iade'
-                        ? AppColors.success.withValues(alpha: 0.5)
-                        : AppColors.warning.withValues(alpha: 0.5)),
-              ),
-              duration: const Duration(seconds: 4),
-            ),
-          );
+            );
 
-          Get.back();
+            Get.back();
+          }
+        } else {
+          if (mounted) {
+            setState(() => _isSubmitting = false);
+          }
         }
       } catch (e) {
         if (mounted) {
@@ -238,6 +205,108 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
           behavior: SnackBarBehavior.floating,
         ),
       );
+    }
+  }
+
+  /// Word/HTML iade tutanağı oluşturur ve kaydet/yazdır seçeneği sunar
+  Future<void> _iadeBelgesiOlustur({
+    required Map<String, dynamic> cihaz,
+    required int kullaniciId,
+  }) async {
+    try {
+      // Personel bilgilerini çek
+      final personel = await Supabase.instance.client
+          .from('tbl_kullanici')
+          .select('ad_soyad, sicil_no')
+          .eq('kullanici_id', kullaniciId)
+          .maybeSingle();
+
+      final tarih = DateTime.now();
+      final tarihStr = '${tarih.day.toString().padLeft(2,'0')}.${tarih.month.toString().padLeft(2,'0')}.${tarih.year}';
+      
+      final personelAd = personel?['ad_soyad'] ?? 'Bilinmiyor';
+      final sicilNo = personel?['sicil_no'] ?? '-';
+      
+      final cihazKodu = cihaz['cihaz_kodu'] ?? '';
+      final markaModel = cihaz['marka_model'] ?? '';
+      final kategoriMap = cihaz['tbl_kategori'] as Map<String, dynamic>?;
+      final kategoriAdi = kategoriMap?['kategori_adi'] ?? 'Cihaz';
+      
+      final itAd = Get.find<AuthController>().kullanici.value?['ad_soyad'] ?? '';
+
+      // Mobile/Web cihazlarda Python desteklenmiyor: sadece desktop'ta
+      if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+        Get.snackbar(
+          'Bilgi',
+          'Tutanak oluşturma yalnızca masaüstü (PC) sürümünde desteklenir.',
+          backgroundColor: AppColors.warning,
+          colorText: Colors.white,
+        );
+        return;
+      }
+
+      final dosyaYolu = await FilePicker.platform.saveFile(
+        dialogTitle: 'İade Tutanağını Kaydet',
+        fileName: 'Iade_$sicilNo${cihazKodu.isNotEmpty ? '_$cihazKodu' : ''}_$tarihStr.docx',
+        allowedExtensions: ['docx'],
+        type: FileType.custom,
+      );
+
+      if (dosyaYolu != null) {
+        // Python script'ini çalıştır
+        final pythonResult = await Process.run('python', [
+          'c:\\StokTkp\\scripts\\generate_docx.py',
+          '--output', dosyaYolu,
+          '--mode', 'iade',
+          '--personel-ad', personelAd,
+          '--personel-sicil', sicilNo.toString(),
+          '--it-ad', itAd,
+          '--cihaz-kodu', cihazKodu,
+          '--marka-model', markaModel,
+          '--kategori-adi', kategoriAdi,
+          '--adet', '1',
+          '--not', _aciklamaController.text.trim(),
+          '--logo-path', 'c:\\StokTkp\\assets\\images\\celikel_logo.jpg',
+          '--islem-turu', _islemTuru,
+        ]);
+
+        if (pythonResult.exitCode != 0) {
+          throw Exception(pythonResult.stderr);
+        }
+
+        // Get.dialog context'e bağlı değil, ekran kapansa bile çalışır
+        Get.dialog(
+          AlertDialog(
+            backgroundColor: AppColors.bgCard,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Row(children: [
+              Icon(Icons.check_circle_outline, color: AppColors.success),
+              SizedBox(width: 10),
+              Text('İade Tutanağı Hazır!', style: TextStyle(color: AppColors.textPrimary, fontFamily: 'Inter')),
+            ]),
+            content: Text('İade tutanağı Word formatında (.docx) kaydedildi:\n$dosyaYolu',
+                style: const TextStyle(color: AppColors.textSecondary, fontFamily: 'Inter', fontSize: 13)),
+            actions: [
+              TextButton(
+                onPressed: () => Get.back(),
+                child: const Text('Tamam', style: TextStyle(color: AppColors.celikelGold)),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.celikelGold),
+                icon: const Icon(Icons.print_rounded, color: AppColors.celikelDarkest, size: 18),
+                label: const Text('Yazdır', style: TextStyle(color: AppColors.celikelDarkest, fontFamily: 'Inter')),
+                onPressed: () async {
+                  Get.back();
+                  await Process.run('powershell', ['-Command', 'Start-Process', '-FilePath', '"$dosyaYolu"', '-Verb', 'Print']);
+                },
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (e) {
+      Get.snackbar('Uyarı', 'Tutanak oluşturulamadı: $e',
+          backgroundColor: AppColors.warning, colorText: Colors.white);
     }
   }
 

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:get/get.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../controllers/auth_controller.dart';
+import '../controllers/cihaz_controller.dart';
+import '../controllers/depo_kategori_controller.dart';
 
 /// Yeni Ürün / Stok Ekleme Ekranı.
 /// IT Yetkilileri envantere yeni cihazlar (laptop, monitör, aksesuar vb.) eklemek için bu formu kullanır.
@@ -19,6 +20,10 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _cihazKoduController = TextEditingController(text: 'CLK-');
   final TextEditingController _markaModelController = TextEditingController();
+  final TextEditingController _adetController = TextEditingController(text: '1');
+
+  final CihazController _cihazController = Get.find<CihazController>();
+  final DepoKategoriController _depoKategoriController = Get.put(DepoKategoriController());
 
   List<Map<String, dynamic>> _kategoriler = [];
   List<Map<String, dynamic>> _depolar = [];
@@ -30,14 +35,15 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
   bool _isLoading = true;
   bool _isSubmitting = false;
 
+  /// Seçilen kategorinin türü 'Sarf Malzeme' ise true döner
+  bool get _isSarfMalzeme => _secilenKategori != null && _secilenKategori!['tur'] == 'Sarf Malzeme';
+
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
 
   @override
   void initState() {
     super.initState();
-    _formVerileriniGetir();
-
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -46,23 +52,19 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
       CurvedAnimation(parent: _animController, curve: Curves.easeOut),
     );
     _animController.forward();
+    // Build tamamlandıktan sonra form verilerini yükle
+    WidgetsBinding.instance.addPostFrameCallback((_) => _formVerileriniGetir());
   }
 
   /// Veritabanındaki aktif kategori (`tbl_kategori`) ve depoları (`tbl_depo`) asenkron olarak çeker.
   Future<void> _formVerileriniGetir() async {
     try {
-      final client = Supabase.instance.client;
-
-      // Kategorileri ve depoları eş zamanlı sorgula
-      final results = await Future.wait([
-        client.from('tbl_kategori').select('*').order('kategori_adi'),
-        client.from('tbl_depo').select('*').order('depo_adi'),
-      ]);
+      await _depoKategoriController.verileriYukle();
 
       if (mounted) {
         setState(() {
-          _kategoriler = List<Map<String, dynamic>>.from(results[0]);
-          _depolar = List<Map<String, dynamic>>.from(results[1]);
+          _kategoriler = List<Map<String, dynamic>>.from(_depoKategoriController.kategoriler);
+          _depolar = List<Map<String, dynamic>>.from(_depoKategoriController.depolar);
           
           // İlk değerleri otomatik seç
           if (_kategoriler.isNotEmpty) _secilenKategori = _kategoriler.first;
@@ -198,59 +200,46 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                           setDialogState(() => isSaving = true);
 
                           try {
-                            final client = Supabase.instance.client;
-                            
-                            // Aynı isimde kategori var mı kontrol et
-                            final mevcut = await client
-                                .from('tbl_kategori')
-                                .select('kategori_id')
-                                .ilike('kategori_adi', ad)
-                                .maybeSingle();
+                            final success = await _depoKategoriController.kategoriEkle(ad, selectedType);
+                            if (success) {
+                              await _formVerileriniGetir();
+                              if (mounted) {
+                                Map<String, dynamic>? foundKategori;
+                                for (var k in _kategoriler) {
+                                  if (k['kategori_adi'].toString().toLowerCase() == ad.toLowerCase()) {
+                                    foundKategori = k;
+                                    break;
+                                  }
+                                }
+                                setState(() {
+                                  _secilenKategori = foundKategori ?? (_kategoriler.isNotEmpty ? _kategoriler.first : null);
+                                });
+                              }
 
-                            if (mevcut != null) {
-                              throw Exception('Bu kategori zaten mevcut.');
-                            }
-
-                            final inserted = await client.from('tbl_kategori').insert({
-                              'kategori_adi': ad,
-                              'tur': selectedType,
-                            }).select().single();
-
-                            // Listeyi güncelle ve yeni ekleneni otomatik seç
-                            await _formVerileriniGetir();
-                            
-                            if (mounted) {
-                               Map<String, dynamic>? foundKategori;
-                               for (var k in _kategoriler) {
-                                 if (k['kategori_id'] == inserted['kategori_id']) {
-                                   foundKategori = k;
-                                   break;
-                                 }
-                               }
-                               setState(() {
-                                 _secilenKategori = foundKategori ?? (_kategoriler.isNotEmpty ? _kategoriler.first : null);
-                               });
-                             }
-
-                            if (mounted) {
-                              Get.back();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('"$ad" kategorisi başarıyla eklendi!'),
-                                  backgroundColor: AppColors.success,
-                                ),
-                              );
+                              if (mounted) {
+                                final messenger = ScaffoldMessenger.of(context);
+                                Get.back();
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text('"$ad" kategorisi başarıyla eklendi!'),
+                                    backgroundColor: AppColors.success,
+                                  ),
+                                );
+                              }
+                            } else {
+                              setDialogState(() => isSaving = false);
                             }
                           } catch (e) {
-                            setDialogState(() => isSaving = false);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Kategori eklenirken hata: ${e.toString().replaceAll('Exception: ', '')}'),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
-                            }
+                              setDialogState(() => isSaving = false);
+                              if (mounted) {
+                                final messenger2 = ScaffoldMessenger.of(context);
+                                messenger2.showSnackBar(
+                                  SnackBar(
+                                    content: Text('Kategori eklenirken hata: ${e.toString().replaceAll('Exception: ', '')}'),
+                                    backgroundColor: AppColors.error,
+                                  ),
+                                );
+                              }
                           }
                         },
                   child: isSaving
@@ -274,14 +263,15 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
 
   @override
   void dispose() {
-
     _cihazKoduController.dispose();
     _markaModelController.dispose();
+    _adetController.dispose();
     _animController.dispose();
     super.dispose();
   }
 
-  /// Yeni cihaz kaydını veritabanına ekleyen fonksiyon.
+  /// Yeni ürün/stok kaydını veritabanına ekleyen fonksiyon.
+  /// Sarf malzemelerinde tekil kod yerine adet bazlı çalışır.
   void _urunKaydet() async {
     if (_formKey.currentState!.validate()) {
       if (_secilenKategori == null || _secilenDepo == null) {
@@ -296,66 +286,47 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
 
       setState(() => _isSubmitting = true);
 
-      final cihazKodu = _cihazKoduController.text.trim();
-      final markaModel = _markaModelController.text.trim();
-
       try {
-        final client = Supabase.instance.client;
+        final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
+        final adet = _isSarfMalzeme ? (int.tryParse(_adetController.text.trim()) ?? 1) : 1;
 
-        // Cihaz kodunun benzersiz (unique) olup olmadığını denetle
-        final mevcutCihaz = await client
-            .from('tbl_cihaz')
-            .select('cihaz_id')
-            .eq('cihaz_kodu', cihazKodu)
-            .maybeSingle();
+        final res = await _cihazController.cihazEkle(
+          isSarfMalzeme: _isSarfMalzeme,
+          kategoriId: _secilenKategori!['kategori_id'],
+          depoId: _secilenDepo!['depo_id'],
+          markaModel: _markaModelController.text.trim(),
+          adet: adet,
+          cihazKodu: _cihazKoduController.text.trim(),
+          durum: _secilenDurum,
+          itId: itId,
+        );
 
-        if (mevcutCihaz != null) {
-          throw Exception('Bu cihaz koduyla kayıtlı başka bir ürün zaten var.');
+        setState(() => _isSubmitting = false);
+        
+        String msg = '';
+        if (res['action'] == 'updated') {
+          msg = '${_markaModelController.text.trim()} için $adet adet mevcut stoğa eklendi! (Toplam: ${res['yeni_adet']})';
+        } else if (res['action'] == 'inserted_sarf') {
+          msg = '${_markaModelController.text.trim()} → $adet adet stoğa eklendi!';
+        } else {
+          msg = '${res['cihaz_kodu']} kodlu demirbaş envantere eklendi!';
         }
 
-        // Cihazı tbl_cihaz tablosuna kaydet
-        final yeniCihaz = await client.from('tbl_cihaz').insert({
-          'cihaz_kodu': cihazKodu,
-          'marka_model': markaModel,
-          'durum': _secilenDurum,
-          'kategori_id': _secilenKategori!['kategori_id'],
-          'bulundugu_depo_id': _secilenDepo!['depo_id'],
-        }).select().single();
-
-        // Yapılan işlemi geçmiş log tablosuna ekle
-        await client.from('tbl_islem_gecmisi').insert({
-          'islem_tipi': 'STOK_EKLE',
-          'cihaz_id': yeniCihaz['cihaz_id'],
-          'islem_yapan_id': Get.find<AuthController>().kullanici.value!['kullanici_id'],
-        });
-
         if (mounted) {
-          setState(() => _isSubmitting = false);
-          
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline, color: AppColors.success),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${yeniCihaz['cihaz_kodu']} kodlu cihaz envantere başarıyla eklendi!',
-                      style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
+              content: Row(children: [
+                const Icon(Icons.check_circle_outline, color: AppColors.success),
+                const SizedBox(width: 12),
+                Expanded(child: Text(msg, style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary))),
+              ]),
               backgroundColor: AppColors.bgCard,
               behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: AppColors.success.withValues(alpha: 0.5)),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: AppColors.success.withValues(alpha: 0.5))),
             ),
           );
-          
-          Get.back(); // Önceki sayfaya dön
+          Get.back();
         }
       } catch (e) {
         if (mounted) {
@@ -439,35 +410,75 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                             ),
                             const SizedBox(height: 28),
 
-                            // Cihaz Kodu Giriş Alanı
+                            // Tip Göstergesi (Sarf/Demirbaş)
+                            if (_secilenKategori != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: _isSarfMalzeme
+                                      ? AppColors.warning.withValues(alpha: 0.1)
+                                      : AppColors.celikelGold.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: _isSarfMalzeme
+                                          ? AppColors.warning.withValues(alpha: 0.4)
+                                          : AppColors.celikelGold.withValues(alpha: 0.4)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _isSarfMalzeme ? Icons.layers_outlined : Icons.devices_rounded,
+                                      color: _isSarfMalzeme ? AppColors.warning : AppColors.celikelGold,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      _isSarfMalzeme
+                                          ? 'Sarf Malzeme: Adet bazlı stok takibi yapılacak'
+                                          : 'Demirbaş: Tekil barkod ile kayıt edilecek',
+                                      style: TextStyle(
+                                          fontFamily: 'Inter',
+                                          color: _isSarfMalzeme ? AppColors.warning : AppColors.celikelGold,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (_secilenKategori != null) const SizedBox(height: 16),
+
+                            // Cihaz Kodu Giriş Alanı (sadece Demirbaş için)
+                            if (!_isSarfMalzeme) ...[
+                              const Text(
+                                'Cihaz Seri/Barkod Kodu',
+                                style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    color: AppColors.textPrimary,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 12),
+                              CustomTextField(
+                                controller: _cihazKoduController,
+                                label: 'Cihaz Kodu',
+                                hint: 'Örn: CLK-MON-001',
+                                prefixIcon: Icons.qr_code_scanner_rounded,
+                                textInputAction: TextInputAction.next,
+                                inputFormatters: [CihazKoduFormatter()],
+                                textCapitalization: TextCapitalization.characters,
+                                validator: (value) {
+                                  if (!_isSarfMalzeme && (value == null || value.trim().isEmpty || value.trim() == 'CLK-')) {
+                                    return 'Lütfen geçerli bir cihaz kodu girin';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 24),
+                            ],
+
+                            // Ürün Adı / Marka-Model
                             const Text(
-                              'Cihaz Seri/Barkod Kodu',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: AppColors.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                            CustomTextField(
-                              controller: _cihazKoduController,
-                              label: 'Cihaz Kodu',
-                              hint: 'Örn: CLK-MON-001',
-                              prefixIcon: Icons.qr_code_scanner_rounded,
-                              textInputAction: TextInputAction.next,
-                              inputFormatters: [CihazKoduFormatter()],
-                              textCapitalization: TextCapitalization.characters,
-                              validator: (value) {
-                                if (value == null || value.trim().isEmpty || value.trim() == 'CLK-') {
-                                  return 'Lütfen geçerli bir cihaz kodu girin';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 24),
- 
-                            // Marka ve Model Giriş Alanı
-                            const Text(
-                              'Marka ve Model Bilgisi',
+                              'Ürün Adı / Marka-Model',
                               style: TextStyle(
                                   fontFamily: 'Inter',
                                   color: AppColors.textPrimary,
@@ -477,18 +488,46 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                             const SizedBox(height: 12),
                             CustomTextField(
                               controller: _markaModelController,
-                              label: 'Marka / Model',
-                              hint: 'Örn: Asus ROG Strix G16',
-                              prefixIcon: Icons.devices_other_rounded,
+                              label: _isSarfMalzeme ? 'Ürün Adı' : 'Marka / Model',
+                              hint: _isSarfMalzeme ? 'Örn: Kalem, Defter A4' : 'Örn: Asus ROG Strix G16',
+                              prefixIcon: _isSarfMalzeme ? Icons.inventory_outlined : Icons.devices_other_rounded,
                               textInputAction: TextInputAction.next,
                               validator: (value) {
                                 if (value == null || value.trim().isEmpty) {
-                                  return 'Lütfen marka ve model bilgisini yazın';
+                                  return 'Lütfen ürün adını yazın';
                                 }
                                 return null;
                               },
                             ),
                             const SizedBox(height: 24),
+
+                            // Adet Giriş Alanı (sadece Sarf Malzeme için)
+                            if (_isSarfMalzeme) ...[
+                              const Text(
+                                'Eklenecek Adet',
+                                style: TextStyle(
+                                    fontFamily: 'Inter',
+                                    color: AppColors.textPrimary,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 12),
+                              CustomTextField(
+                                controller: _adetController,
+                                label: 'Adet',
+                                hint: 'Örn: 10',
+                                prefixIcon: Icons.format_list_numbered_rounded,
+                                keyboardType: TextInputType.number,
+                                validator: (value) {
+                                  final adet = int.tryParse(value ?? '');
+                                  if (adet == null || adet <= 0) {
+                                    return 'Lütfen geçerli bir adet girin (en az 1)';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 24),
+                            ],
 
                             // Kategori Seçim Dropdown
                             const Text(
@@ -555,6 +594,7 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                             ),
                             const SizedBox(height: 24),
 
+                            // Kategori değişince UI güncelle
                             // Depo Seçim Dropdown
                             const Text(
                               'Konumlandırılacağı Depo',
@@ -599,7 +639,8 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                             ),
                             const SizedBox(height: 24),
 
-                            // Cihaz Durumu Dropdown
+                            // Durum Dropdown (sadece Demirbaş için)
+                            if (!_isSarfMalzeme)
                             const Text(
                               'Cihazın Durumu',
                               style: TextStyle(
@@ -608,53 +649,56 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600),
                             ),
-                            const SizedBox(height: 12),
-                            _buildDropdownContainer(
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: _secilenDurum,
-                                  isExpanded: true,
-                                  dropdownColor: AppColors.bgCard,
-                                  icon: const Padding(
-                                    padding: EdgeInsets.only(right: 16),
-                                    child: Icon(Icons.keyboard_arrow_down_rounded,
-                                        color: AppColors.textHint),
+                            if (!_isSarfMalzeme) ...[
+                              const SizedBox(height: 12),
+                              _buildDropdownContainer(
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: _secilenDurum,
+                                    isExpanded: true,
+                                    dropdownColor: AppColors.bgCard,
+                                    icon: const Padding(
+                                      padding: EdgeInsets.only(right: 16),
+                                      child: Icon(Icons.keyboard_arrow_down_rounded,
+                                          color: AppColors.textHint),
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: 'Normal',
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(horizontal: 16),
+                                          child: Text('Depoda (Kullanılabilir)',
+                                              style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
+                                        ),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'Arızalı',
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(horizontal: 16),
+                                          child: Text('Arızalı (Bakım Lazım)',
+                                              style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
+                                        ),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'Hurda',
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(horizontal: 16),
+                                          child: Text('Hurda (Kullanım Dışı)',
+                                              style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (value) {
+                                      if (value != null) {
+                                        setState(() => _secilenDurum = value);
+                                      }
+                                    },
                                   ),
-                                  items: const [
-                                    DropdownMenuItem(
-                                      value: 'Normal',
-                                      child: Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: 16),
-                                        child: Text('Depoda (Kullanılabilir)',
-                                            style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
-                                      ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'Arızalı',
-                                      child: Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: 16),
-                                        child: Text('Arızalı (Bakım Lazım)',
-                                            style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
-                                      ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'Hurda',
-                                      child: Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: 16),
-                                        child: Text('Hurda (Kullanım Dışı)',
-                                            style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: (value) {
-                                    if (value != null) {
-                                      setState(() => _secilenDurum = value);
-                                    }
-                                  },
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 40),
+                              const SizedBox(height: 24),
+                            ],
+                            const SizedBox(height: 16),
 
                             // Stok Kaydet Butonu
                             SizedBox(
@@ -684,9 +728,9 @@ class _UrunEkleScreenState extends State<UrunEkleScreen>
                                               strokeWidth: 3,
                                             ),
                                           )
-                                        : const Text(
-                                            'ÜRÜNÜ STOKA EKLE',
-                                            style: TextStyle(
+                                        : Text(
+                                            _isSarfMalzeme ? 'STOKA EKLE' : 'DEMİRBAŞ OLARAK EKLE',
+                                            style: const TextStyle(
                                               fontFamily: 'Inter',
                                               fontSize: 16,
                                               fontWeight: FontWeight.w700,

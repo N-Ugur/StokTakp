@@ -91,4 +91,153 @@ class CihazController extends GetxController {
 
     filtrelenmisCihazlarListesi.assignAll(filtered);
   }
+
+  /// Yeni cihaz veya sarf envanter kaydı ekler/günceller
+  Future<Map<String, dynamic>> cihazEkle({
+    required bool isSarfMalzeme,
+    required int kategoriId,
+    required int depoId,
+    required String markaModel,
+    required int adet,
+    required String cihazKodu,
+    required String durum,
+    required int itId,
+  }) async {
+    isLoading.value = true;
+    try {
+      if (isSarfMalzeme) {
+        // Aynı kategori + depoda bu sarf var mı kontrol et, varsa üstüne ekle
+        final mevcut = await _client
+            .from('tbl_cihaz')
+            .select('cihaz_id, adet')
+            .eq('kategori_id', kategoriId)
+            .eq('bulundugu_depo_id', depoId)
+            .eq('marka_model', markaModel)
+            .maybeSingle();
+
+        if (mevcut != null) {
+          final yeniAdet = (mevcut['adet'] as int? ?? 0) + adet;
+          await _client.from('tbl_cihaz').update({'adet': yeniAdet}).eq('cihaz_id', mevcut['cihaz_id']);
+          await _client.from('tbl_islem_gecmisi').insert({
+            'islem_tipi': 'STOK_EKLE',
+            'cihaz_id': mevcut['cihaz_id'],
+            'islem_yapan_id': itId,
+          });
+          
+          await fetchCihazlar();
+          await fetchStats();
+          return {
+            'action': 'updated',
+            'yeni_adet': yeniAdet,
+            'cihaz_id': mevcut['cihaz_id']
+          };
+        } else {
+          final yeniCihaz = await _client.from('tbl_cihaz').insert({
+            'cihaz_kodu': 'SARF-${DateTime.now().millisecondsSinceEpoch}',
+            'marka_model': markaModel,
+            'durum': 'Normal',
+            'kategori_id': kategoriId,
+            'bulundugu_depo_id': depoId,
+            'adet': adet,
+          }).select().single();
+          
+          await _client.from('tbl_islem_gecmisi').insert({
+            'islem_tipi': 'STOK_EKLE',
+            'cihaz_id': yeniCihaz['cihaz_id'],
+            'islem_yapan_id': itId,
+          });
+          
+          await fetchCihazlar();
+          await fetchStats();
+          return {
+            'action': 'inserted_sarf',
+            'cihaz_id': yeniCihaz['cihaz_id']
+          };
+        }
+      } else {
+        // Demirbaş
+        final mevcutCihaz = await _client
+            .from('tbl_cihaz')
+            .select('cihaz_id')
+            .eq('cihaz_kodu', cihazKodu)
+            .maybeSingle();
+
+        if (mevcutCihaz != null) {
+          throw Exception('Bu cihaz koduyla kayıtlı başka bir ürün zaten var.');
+        }
+
+        final yeniCihaz = await _client.from('tbl_cihaz').insert({
+          'cihaz_kodu': cihazKodu,
+          'marka_model': markaModel,
+          'durum': durum,
+          'kategori_id': kategoriId,
+          'bulundugu_depo_id': depoId,
+          'adet': 1,
+        }).select().single();
+
+        await _client.from('tbl_islem_gecmisi').insert({
+          'islem_tipi': 'STOK_EKLE',
+          'cihaz_id': yeniCihaz['cihaz_id'],
+          'islem_yapan_id': itId,
+        });
+
+        await fetchCihazlar();
+        await fetchStats();
+        return {
+          'action': 'inserted_demirbas',
+          'cihaz_kodu': yeniCihaz['cihaz_kodu'],
+          'cihaz_id': yeniCihaz['cihaz_id']
+        };
+      }
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  /// Cihaz envanter kaydını günceller
+  Future<void> cihazGuncelle({
+    required int cihazId,
+    required String cihazKodu,
+    required String markaModel,
+    required String durum,
+    required int kategoriId,
+    required int depoId,
+    required int itId,
+  }) async {
+    isLoading.value = true;
+    try {
+      // Cihaz kodunun benzersiz (unique) olup olmadığını denetle (kendisi hariç)
+      final mevcutCihaz = await _client
+          .from('tbl_cihaz')
+          .select('cihaz_id')
+          .eq('cihaz_kodu', cihazKodu)
+          .neq('cihaz_id', cihazId)
+          .maybeSingle();
+
+      if (mevcutCihaz != null) {
+        throw Exception('Bu cihaz koduyla kayıtlı başka bir ürün zaten var.');
+      }
+
+      // Cihazı güncelle
+      await _client.from('tbl_cihaz').update({
+        'cihaz_kodu': cihazKodu,
+        'marka_model': markaModel,
+        'durum': durum,
+        'kategori_id': kategoriId,
+        'bulundugu_depo_id': depoId,
+      }).eq('cihaz_id', cihazId);
+
+      // İşlem geçmişi
+      await _client.from('tbl_islem_gecmisi').insert({
+        'islem_tipi': 'CIHAZ_GUNCELLE',
+        'cihaz_id': cihazId,
+        'islem_yapan_id': itId,
+      });
+
+      await fetchCihazlar();
+      await fetchStats();
+    } finally {
+      isLoading.value = false;
+    }
+  }
 }

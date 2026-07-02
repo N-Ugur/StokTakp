@@ -1,14 +1,16 @@
-import 'package:flutter/material.dart';
-import 'package:get/get.dart';
-import '../theme/app_theme.dart';
-import '../controllers/auth_controller.dart';
-import '../controllers/cihaz_controller.dart';
-import '../controllers/zimmet_controller.dart';
-import '../controllers/bildirim_controller.dart';
-import 'it_ana_sayfa_widgets/dashboard_tab.dart';
-import 'it_ana_sayfa_widgets/cihazlar_tab.dart';
-import 'it_ana_sayfa_widgets/zimmetler_tab.dart';
-import 'it_ana_sayfa_widgets/bildirimler_tab.dart';
+import "package:flutter/material.dart";
+import "package:get/get.dart";
+import "../theme/app_theme.dart";
+import "../controllers/auth_controller.dart";
+import "../controllers/cihaz_controller.dart";
+import "../controllers/zimmet_controller.dart";
+import "../controllers/bildirim_controller.dart";
+import "../controllers/depo_kategori_controller.dart";
+import "it_ana_sayfa_widgets/dashboard_tab.dart";
+import "it_ana_sayfa_widgets/cihazlar_tab.dart";
+import "it_ana_sayfa_widgets/zimmetler_tab.dart";
+import "it_ana_sayfa_widgets/bildirimler_tab.dart";
+import "it_ana_sayfa_widgets/profil_tab.dart";
 
 class ItAnaSayfaScreen extends StatefulWidget {
   const ItAnaSayfaScreen({super.key});
@@ -20,47 +22,49 @@ class ItAnaSayfaScreen extends StatefulWidget {
 class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
   int _selectedIndex = 0;
 
-  // Controller'ları sayfaya girerken inject ediyoruz
-  final AuthController _authController = Get.find<AuthController>();
   final CihazController _cihazController = Get.put(CihazController());
   final ZimmetController _zimmetController = Get.put(ZimmetController());
   final BildirimController _bildirimController = Get.put(BildirimController());
+  final DepoKategoriController _depoKategoriController = Get.put(DepoKategoriController());
 
   @override
   void initState() {
     super.initState();
-    // İlk verileri çek
-    _cihazController.fetchStats();
-    _cihazController.fetchCihazlar();
-    _zimmetController.fetchZimmetler();
-    _bildirimController.fetchITBildirimler();
+    // Build tamamlandıktan sonra fetch işlemlerini başlat
+    // (Obx build sırasında setState/markNeedsBuild hatasını önler)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _cihazController.fetchStats();
+      _cihazController.fetchCihazlar();
+      _zimmetController.fetchZimmetler();
+      _bildirimController.fetchITBildirimler();
+      _depoKategoriController.verileriYukle();
+    });
   }
 
   void _cikisYap() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    Get.dialog(
+      AlertDialog(
         backgroundColor: AppColors.bgCard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2), width: 1),
         ),
-        title: const Text('Çıkış Yap',
-            style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-        content: const Text('Sistemden çıkış yapmak istediğinize emin misiniz?',
-            style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
+        title: const Text("Çıkış Yap",
+            style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+        content: const Text("Sistemden çıkış yapmak istediğinize emin misiniz?",
+            style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('İptal', style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
+            onPressed: () => Get.back(),
+            child: const Text("İptal", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
           ),
           TextButton(
             onPressed: () {
-              Navigator.pop(ctx);
-              _authController.cikisYap();
+              Get.back();
+              Get.find<AuthController>().cikisYap();
             },
-            child: const Text('Çıkış Yap',
-                style: TextStyle(fontFamily: 'Inter', color: AppColors.error, fontWeight: FontWeight.w600)),
+            child: const Text("Çıkış Yap",
+                style: TextStyle(fontFamily: "Inter", color: AppColors.error, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -79,8 +83,8 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
             const Icon(Icons.shield_rounded, color: AppColors.celikelGold, size: 24),
             const SizedBox(width: 10),
             const Text(
-              'IT Yönetim Paneli',
-              style: TextStyle(fontFamily: 'Inter', color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+              "IT Yonetim Paneli",
+              style: TextStyle(fontFamily: "Inter", color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
             ),
             const Spacer(),
             Obx(() {
@@ -89,7 +93,7 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: AppColors.error, borderRadius: BorderRadius.circular(10)),
-                child: Text('$sayi Yeni', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                child: Text("$sayi Yeni", style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
               );
             }),
           ],
@@ -98,7 +102,7 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.textHint),
             onPressed: _cikisYap,
-            tooltip: 'Çıkış Yap',
+            tooltip: "Çıkış Yap",
           ),
         ],
       ),
@@ -109,6 +113,7 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
           CihazlarTab(),
           ZimmetlerTab(),
           BildirimlerTab(),
+          ProfilTab(),
         ],
       ),
       bottomNavigationBar: Container(
@@ -119,7 +124,6 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
           currentIndex: _selectedIndex,
           onTap: (index) {
             setState(() => _selectedIndex = index);
-            // Sekme değişiminde verileri yenile
             if (index == 1) _cihazController.fetchCihazlar();
             if (index == 2) _zimmetController.fetchZimmetler();
             if (index == 3) _bildirimController.fetchITBildirimler();
@@ -128,12 +132,12 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
           type: BottomNavigationBarType.fixed,
           selectedItemColor: AppColors.celikelGold,
           unselectedItemColor: AppColors.textHint,
-          selectedLabelStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
-          unselectedLabelStyle: const TextStyle(fontFamily: 'Inter', fontSize: 11),
+          selectedLabelStyle: const TextStyle(fontFamily: "Inter", fontSize: 12, fontWeight: FontWeight.w600),
+          unselectedLabelStyle: const TextStyle(fontFamily: "Inter", fontSize: 11),
           items: [
-            const BottomNavigationBarItem(icon: Icon(Icons.dashboard_rounded), label: 'Panel'),
-            const BottomNavigationBarItem(icon: Icon(Icons.devices_rounded), label: 'Cihazlar'),
-            const BottomNavigationBarItem(icon: Icon(Icons.assignment_ind_rounded), label: 'Zimmetler'),
+            const BottomNavigationBarItem(icon: Icon(Icons.dashboard_rounded), label: "Panel"),
+            const BottomNavigationBarItem(icon: Icon(Icons.devices_rounded), label: "Cihazlar"),
+            const BottomNavigationBarItem(icon: Icon(Icons.assignment_ind_rounded), label: "Zimmetler"),
             BottomNavigationBarItem(
               icon: Obx(() {
                 return Badge(
@@ -142,7 +146,11 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
                   child: const Icon(Icons.notifications_rounded),
                 );
               }),
-              label: 'Bildirimler',
+              label: "Bildirimler",
+            ),
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.person_rounded),
+              label: "Profil",
             ),
           ],
         ),

@@ -52,6 +52,45 @@ class BildirimController extends GetxController {
       isLoading.value = false;
     }
   }
+
+  // IT Personelinin yeni bildirim göndermesini sağlayan fonksiyon
+  Future<bool> bildirimGonder({
+    required String baslik,
+    required String icerik,
+    required String hedefKitle, // 'personel', 'it', 'hepsi'
+  }) async {
+    try {
+      var query = _client.from('tbl_kullanici').select('kullanici_id');
+      
+      if (hedefKitle == 'personel') {
+        query = query.eq('rol_id', 2);
+      } else if (hedefKitle == 'it') {
+        query = query.eq('rol_id', 1);
+      }
+      // 'hepsi' ise filtreleme yapma, herkesi getir
+
+      final kullanicilar = await query;
+      
+      List<Map<String, dynamic>> topluInsert = [];
+      for (var k in kullanicilar) {
+        topluInsert.add({
+          'kullanici_id': k['kullanici_id'],
+          'baslik': baslik,
+          'icerik': icerik,
+          'tarih': DateTime.now().toIso8601String(),
+          'okundu': false,
+        });
+      }
+
+      if (topluInsert.isNotEmpty) {
+        await _client.from('tbl_bildirim').insert(topluInsert);
+      }
+      return true;
+    } catch (e) {
+      Get.snackbar('Hata', 'Bildirim gönderilemedi: $e', snackPosition: SnackPosition.BOTTOM);
+      return false;
+    }
+  }
   
   int get okunmamisSayisi => acikBildirimler.length;
 }

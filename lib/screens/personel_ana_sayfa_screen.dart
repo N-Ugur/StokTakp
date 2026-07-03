@@ -9,46 +9,42 @@ import 'personel_ana_sayfa_widgets/cihazlarim_tab.dart';
 import 'personel_ana_sayfa_widgets/ariza_bildir_tab.dart';
 import 'personel_ana_sayfa_widgets/profil_tab.dart';
 
-class PersonelAnaSayfaScreen extends StatefulWidget {
-  const PersonelAnaSayfaScreen({super.key});
+class PersonelAnaSayfaScreenController extends GetxController {
+  final selectedIndex = 0.obs;
+
+  final AuthController authController = Get.find<AuthController>();
+  late PersonelController personelController;
+  late BildirimController bildirimController;
 
   @override
-  State<PersonelAnaSayfaScreen> createState() => _PersonelAnaSayfaScreenState();
-}
-
-class _PersonelAnaSayfaScreenState extends State<PersonelAnaSayfaScreen> {
-  int _selectedIndex = 0;
-
-  final AuthController _authController = Get.find<AuthController>();
-  late PersonelController _personelController;
-  late BildirimController _bildirimController;
-
-  @override
-  void initState() {
-    super.initState();
-    // Personel Controller'ı ekle
+  void onInit() {
+    super.onInit();
     if (!Get.isRegistered<PersonelController>()) {
-      _personelController = Get.put(PersonelController());
+      personelController = Get.put(PersonelController());
     } else {
-      _personelController = Get.find<PersonelController>();
+      personelController = Get.find<PersonelController>();
     }
     
     if (!Get.isRegistered<BildirimController>()) {
-      _bildirimController = Get.put(BildirimController());
+      bildirimController = Get.put(BildirimController());
     } else {
-      _bildirimController = Get.find<BildirimController>();
+      bildirimController = Get.find<BildirimController>();
     }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _personelController.fetchCihazlarim();
-      _bildirimController.fetchPersonelBildirimler();
+    Future.microtask(() {
+      personelController.fetchCihazlarim();
+      bildirimController.fetchPersonelBildirimler();
     });
   }
 
-  void _cikisYap() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
+  void changeTab(int index) {
+    selectedIndex.value = index;
+    if (index == 1 || index == 2) personelController.fetchCihazlarim();
+  }
+
+  void cikisYap() {
+    Get.dialog(
+      AlertDialog(
         backgroundColor: AppColors.bgCard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -60,13 +56,13 @@ class _PersonelAnaSayfaScreenState extends State<PersonelAnaSayfaScreen> {
             style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Get.back(),
             child: const Text('İptal', style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
           ),
           TextButton(
             onPressed: () {
-              Navigator.pop(ctx);
-              _authController.cikisYap();
+              Get.back();
+              authController.cikisYap();
             },
             child: const Text('Çıkış Yap',
                 style: TextStyle(fontFamily: 'Inter', color: AppColors.error, fontWeight: FontWeight.w600)),
@@ -75,9 +71,15 @@ class _PersonelAnaSayfaScreenState extends State<PersonelAnaSayfaScreen> {
       ),
     );
   }
+}
+
+class PersonelAnaSayfaScreen extends StatelessWidget {
+  const PersonelAnaSayfaScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(PersonelAnaSayfaScreenController());
+
     return Scaffold(
       backgroundColor: AppColors.bgDark,
       appBar: AppBar(
@@ -96,48 +98,42 @@ class _PersonelAnaSayfaScreenState extends State<PersonelAnaSayfaScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.textHint),
-            onPressed: _cikisYap,
+            onPressed: controller.cikisYap,
             tooltip: 'Çıkış Yap',
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: [
-          DashboardTab(
-            onTabChange: (index) {
-              setState(() => _selectedIndex = index);
-              if (index == 1 || index == 2) _personelController.fetchCihazlarim();
-            },
-          ),
-          CihazlarimTab(),
-          const ArizaBildirTab(),
-          const ProfilTab(),
-        ],
-      ),
+      body: Obx(() => IndexedStack(
+            index: controller.selectedIndex.value,
+            children: [
+              DashboardTab(
+                onTabChange: controller.changeTab,
+              ),
+              CihazlarimTab(),
+              const ArizaBildirTab(),
+              const ProfilTab(),
+            ],
+          )),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.1), width: 1)),
         ),
-        child: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (index) {
-            setState(() => _selectedIndex = index);
-            if (index == 1 || index == 2) _personelController.fetchCihazlarim();
-          },
-          backgroundColor: AppColors.bgCard,
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: AppColors.celikelGold,
-          unselectedItemColor: AppColors.textHint,
-          selectedLabelStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
-          unselectedLabelStyle: const TextStyle(fontFamily: 'Inter', fontSize: 11),
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Ana Sayfa'),
-            BottomNavigationBarItem(icon: Icon(Icons.devices_other_rounded), label: 'Cihazlarım'),
-            BottomNavigationBarItem(icon: Icon(Icons.build_circle_rounded), label: 'Arıza Bildir'),
-            BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profil'),
-          ],
-        ),
+        child: Obx(() => BottomNavigationBar(
+              currentIndex: controller.selectedIndex.value,
+              onTap: controller.changeTab,
+              backgroundColor: AppColors.bgCard,
+              type: BottomNavigationBarType.fixed,
+              selectedItemColor: AppColors.celikelGold,
+              unselectedItemColor: AppColors.textHint,
+              selectedLabelStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
+              unselectedLabelStyle: const TextStyle(fontFamily: 'Inter', fontSize: 11),
+              items: const [
+                BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Ana Sayfa'),
+                BottomNavigationBarItem(icon: Icon(Icons.devices_other_rounded), label: 'Cihazlarım'),
+                BottomNavigationBarItem(icon: Icon(Icons.build_circle_rounded), label: 'Arıza Bildir'),
+                BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profil'),
+              ],
+            )),
       ),
     );
   }

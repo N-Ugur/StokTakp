@@ -11,85 +11,67 @@ import 'dart:io';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
-class ZimmetVerScreen extends StatefulWidget {
-  const ZimmetVerScreen({super.key});
-
-  @override
-  State<ZimmetVerScreen> createState() => _ZimmetVerScreenState();
-}
-
-class _ZimmetVerScreenState extends State<ZimmetVerScreen>
-    with SingleTickerProviderStateMixin {
-  final _formKey = GlobalKey<FormState>();
-  final TextEditingController _sicilController = TextEditingController();
-  final TextEditingController _notController = TextEditingController();
-  final TextEditingController _adetController = TextEditingController(text: '1');
+class ZimmetVerController extends GetxController with GetSingleTickerProviderStateMixin {
+  final formKey = GlobalKey<FormState>();
+  final sicilController = TextEditingController();
+  final notController = TextEditingController();
+  final adetController = TextEditingController(text: '1');
   
-  final ZimmetController _zimmetController = Get.find<ZimmetController>();
-  final CihazController _cihazController = Get.find<CihazController>();
+  final _zimmetController = Get.find<ZimmetController>();
+  final _cihazController = Get.find<CihazController>();
   
-  Map<String, dynamic>? _secilenCihaz;
-  List<Map<String, dynamic>> _secilebilirCihazlar = [];
-  Map<String, dynamic>? _bulunanPersonel; // Sicil sorgusundan gelen personel
-  bool _isSubmitting = false;
-  bool _isLoading = true;
+  final secilenCihaz = Rxn<Map<String, dynamic>>();
+  final secilebilirCihazlar = <Map<String, dynamic>>[].obs;
+  final bulunanPersonel = Rxn<Map<String, dynamic>>();
+  
+  final isSubmitting = false.obs;
+  final isLoading = true.obs;
 
-  late AnimationController _animController;
-  late Animation<double> _fadeAnim;
+  late AnimationController animController;
+  late Animation<double> fadeAnim;
 
-  /// Seçilen cihazın kategorisi Sarf Malzeme mi?
-  bool get _isSarfMalzeme {
-    if (_secilenCihaz == null) return false;
-    final tur = _secilenCihaz!['tbl_kategori']?['tur'] as String? ?? '';
+  bool get isSarfMalzeme {
+    if (secilenCihaz.value == null) return false;
+    final tur = secilenCihaz.value!['tbl_kategori']?['tur'] as String? ?? '';
     return tur == 'Sarf Malzeme';
   }
 
   @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
+  void onInit() {
+    super.onInit();
+    animController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600));
-    _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
-        CurvedAnimation(parent: _animController, curve: Curves.easeOut));
-    _animController.forward();
-    // Build tamamlandıktan sonra cihazları yükle (Obx build-time hatasını önler)
-    WidgetsBinding.instance.addPostFrameCallback((_) => _cihazlariGetir());
-  }
-
-  /// Depoda yer alan ve durumu 'Normal' olan cihazları kategori bilgisiyle birlikte çeker.
-  Future<void> _cihazlariGetir() async {
-    try {
-      await _cihazController.fetchCihazlar();
-      if (mounted) {
-        setState(() {
-          _secilebilirCihazlar = _cihazController.cihazlarListesi
-              .where((c) => c['durum'] == 'Normal')
-              .toList();
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cihazlar yüklenirken hata: $e')),
-        );
-      }
-    }
+    fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
+        CurvedAnimation(parent: animController, curve: Curves.easeOut));
+    animController.forward();
+    
+    Future.microtask(() => cihazlariGetir());
   }
 
   @override
-  void dispose() {
-    _sicilController.dispose();
-    _notController.dispose();
-    _adetController.dispose();
-    _animController.dispose();
-    super.dispose();
+  void onClose() {
+    sicilController.dispose();
+    notController.dispose();
+    adetController.dispose();
+    animController.dispose();
+    super.onClose();
   }
 
-  /// Sicil numarasından personeli sorgular
-  Future<void> _personelSorgula() async {
-    final sicil = _sicilController.text.trim();
+  Future<void> cihazlariGetir() async {
+    try {
+      await _cihazController.fetchCihazlar();
+      secilebilirCihazlar.assignAll(
+        _cihazController.cihazlarListesi.where((c) => c['durum'] == 'Normal').toList()
+      );
+      isLoading.value = false;
+    } catch (e) {
+      isLoading.value = false;
+      Get.snackbar('Hata', 'Cihazlar yüklenirken hata: $e', backgroundColor: AppColors.error, colorText: Colors.white);
+    }
+  }
+
+  Future<void> personelSorgula() async {
+    final sicil = sicilController.text.trim();
     if (sicil.isEmpty) return;
     try {
       final personel = await Supabase.instance.client
@@ -97,21 +79,20 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
           .select('kullanici_id, ad_soyad, sicil_no')
           .eq('sicil_no', sicil)
           .maybeSingle();
-      if (mounted) setState(() => _bulunanPersonel = personel);
-      if (personel == null && mounted) {
+      
+      bulunanPersonel.value = personel;
+      
+      if (personel == null) {
         Get.snackbar('Uyarı', 'Bu sicil numarasına ait personel bulunamadı.',
             backgroundColor: AppColors.warning, colorText: Colors.white);
       }
     } catch (e) {
-      if (mounted) {
-        Get.snackbar('Hata', 'Personel sorgulanırken hata: $e',
-            backgroundColor: AppColors.error, colorText: Colors.white);
-      }
+      Get.snackbar('Hata', 'Personel sorgulanırken hata: $e',
+          backgroundColor: AppColors.error, colorText: Colors.white);
     }
   }
 
-  /// Word/HTML zimmet tutanağı oluşturur ve kaydeder/yazdırır
-  Future<void> _zimmetBelgesiOlustur({
+  Future<void> zimmetBelgesiOlustur({
     required Map<String, dynamic> cihaz,
     required Map<String, dynamic> personel,
     required int adet,
@@ -130,7 +111,6 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
       
       final itAd = Get.find<AuthController>().kullanici.value?['ad_soyad'] ?? '';
 
-      // Mobile/Web cihazlarda Python desteklenmiyor: sadece desktop'ta
       if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
         Get.snackbar(
           'Bilgi',
@@ -141,16 +121,14 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
         return;
       }
 
-      // Dosya kaydet dialogu (.docx olarak)
       final dosyaYolu = await FilePicker.platform.saveFile(
         dialogTitle: 'Zimmet Tutanağını Kaydet',
-        fileName: 'Zimmet_$sicilNo${cihazKodu.isNotEmpty ? '_$cihazKodu' : ''}_$tarihStr.docx',
+        fileName: 'Zimmet_${sicilNo}${cihazKodu.isNotEmpty ? '_$cihazKodu' : ''}_$tarihStr.docx',
         allowedExtensions: ['docx'],
         type: FileType.custom,
       );
 
       if (dosyaYolu != null) {
-        // Python script'ini çalıştır
         final pythonResult = await Process.run('python', [
           'c:\\StokTkp\\scripts\\generate_docx.py',
           '--output', dosyaYolu,
@@ -162,7 +140,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
           '--marka-model', markaModel,
           '--kategori-adi', kategoriAdi,
           '--adet', adet.toString(),
-          '--not', _notController.text.trim(),
+          '--not', notController.text.trim(),
           '--logo-path', 'c:\\StokTkp\\assets\\images\\celikel_logo.jpg',
         ]);
 
@@ -170,7 +148,6 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
           throw Exception(pythonResult.stderr);
         }
 
-        // Get.dialog context'e bağlı değil, ekran kapansa bile çalışır
         Get.dialog(
           AlertDialog(
             backgroundColor: AppColors.bgCard,
@@ -206,19 +183,16 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
     }
   }
 
-  /// Seçilen cihazı belirtilen personele zimmetleyen fonksiyon.
-  void _zimmetle() async {
-    if (_formKey.currentState!.validate() && _secilenCihaz != null) {
-      // Personel bilgisi yoksa önce sorgula
-      if (_bulunanPersonel == null) {
-        await _personelSorgula();
-        if (_bulunanPersonel == null) return;
+  void zimmetle() async {
+    if (formKey.currentState!.validate() && secilenCihaz.value != null) {
+      if (bulunanPersonel.value == null) {
+        await personelSorgula();
+        if (bulunanPersonel.value == null) return;
       }
 
-      // Sarf malzeme için adet kontrolü
-      if (_isSarfMalzeme) {
-        final istenenAdet = int.tryParse(_adetController.text.trim()) ?? 1;
-        final mevcutAdet = _secilenCihaz!['adet'] as int? ?? 0;
+      if (isSarfMalzeme) {
+        final istenenAdet = int.tryParse(adetController.text.trim()) ?? 1;
+        final mevcutAdet = secilenCihaz.value!['adet'] as int? ?? 0;
         if (istenenAdet > mevcutAdet) {
           Get.snackbar(
             'Yetersiz Stok!',
@@ -231,90 +205,61 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
         }
       }
 
-      setState(() => _isSubmitting = true);
-      
-      final sicil = _sicilController.text.trim();
+      isSubmitting.value = true;
+      final sicil = sicilController.text.trim();
 
       try {
-        final personelId = _bulunanPersonel!['kullanici_id'];
-        final cihazId = _secilenCihaz!['cihaz_id'];
+        final personelId = bulunanPersonel.value!['kullanici_id'];
+        final cihazId = secilenCihaz.value!['cihaz_id'];
         final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
-        final adet = _isSarfMalzeme ? (int.tryParse(_adetController.text.trim()) ?? 1) : 1;
-        final mevcutAdet = _secilenCihaz!['adet'] as int? ?? 0;
+        final adet = isSarfMalzeme ? (int.tryParse(adetController.text.trim()) ?? 1) : 1;
+        final mevcutAdet = secilenCihaz.value!['adet'] as int? ?? 0;
 
         final success = await _zimmetController.zimmetVer(
           cihazId: cihazId,
           personelId: personelId,
           adet: adet,
-          isSarfMalzeme: _isSarfMalzeme,
+          isSarfMalzeme: isSarfMalzeme,
           mevcutAdet: mevcutAdet,
           itId: itId,
         );
 
+        isSubmitting.value = false;
+
         if (success) {
-          if (mounted) {
-            setState(() => _isSubmitting = false);
-            
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Row(children: [
-                  const Icon(Icons.check_circle_outline, color: AppColors.success),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(
-                    '${_secilenCihaz!['cihaz_kodu']} kodlu ürün, $sicil sicil numarasına zimmetlendi!',
-                    style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary),
-                  )),
-                ]),
-                backgroundColor: AppColors.bgCard,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: AppColors.success.withValues(alpha: 0.5)),
-                ),
-                action: SnackBarAction(
-                  label: 'Tutanak Oluştur',
-                  textColor: AppColors.celikelGold,
-                  onPressed: () => _zimmetBelgesiOlustur(
-                    cihaz: _secilenCihaz!,
-                    personel: _bulunanPersonel!,
-                    adet: adet,
-                  ),
-                ),
+          Get.back();
+          Get.snackbar(
+            'Başarılı',
+            '${secilenCihaz.value!['cihaz_kodu']} kodlu ürün, $sicil sicil numarasına zimmetlendi!',
+            backgroundColor: AppColors.success,
+            colorText: Colors.white,
+            icon: const Icon(Icons.check_circle_outline, color: Colors.white),
+            mainButton: TextButton(
+              onPressed: () => zimmetBelgesiOlustur(
+                cihaz: secilenCihaz.value!,
+                personel: bulunanPersonel.value!,
+                adet: adet,
               ),
-            );
-            
-            Get.back();
-          }
-        } else {
-          if (mounted) {
-            setState(() => _isSubmitting = false);
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() => _isSubmitting = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Hata: $e', style: const TextStyle(fontFamily: 'Inter')),
-              backgroundColor: AppColors.error,
-              behavior: SnackBarBehavior.floating,
+              child: const Text('Tutanak Oluştur', style: TextStyle(color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
             ),
           );
         }
+      } catch (e) {
+        isSubmitting.value = false;
+        Get.snackbar('Hata', 'Hata: $e', backgroundColor: AppColors.error, colorText: Colors.white);
       }
-    } else if (_secilenCihaz == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Lütfen depodan bir cihaz seçin.', style: TextStyle(fontFamily: 'Inter')),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    } else if (secilenCihaz.value == null) {
+      Get.snackbar('Uyarı', 'Lütfen depodan bir cihaz seçin.', backgroundColor: AppColors.error, colorText: Colors.white);
     }
   }
+}
+
+class ZimmetVerScreen extends StatelessWidget {
+  const ZimmetVerScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(ZimmetVerController());
 
     return Scaffold(
       backgroundColor: AppColors.bgDark,
@@ -324,16 +269,10 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
         centerTitle: true,
         title: const Text(
           'Yeni Zimmet Ver',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w600),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.celikelGold, size: 20),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.celikelGold, size: 20),
           onPressed: () => Get.back(),
         ),
       ),
@@ -342,12 +281,12 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
           const Positioned.fill(child: AnimatedParticleBackground()),
           SafeArea(
             child: FadeTransition(
-              opacity: _fadeAnim,
+              opacity: controller.fadeAnim,
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.all(24.0),
                 child: Form(
-                  key: _formKey,
+                  key: controller.formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -357,8 +296,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                         decoration: BoxDecoration(
                           color: AppColors.bgCard,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: AppColors.celikelGold.withValues(alpha: 0.3)),
+                          border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
                         ),
                         child: const Row(
                           children: [
@@ -367,11 +305,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                             Expanded(
                               child: Text(
                                 'Depodaki uygun bir cihazı seçerek personele zimmet kaydı oluşturabilirsiniz.',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    color: AppColors.textSecondary,
-                                    fontSize: 13,
-                                    height: 1.4),
+                                style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13, height: 1.4),
                               ),
                             ),
                           ],
@@ -382,11 +316,7 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                       // Cihaz Seçimi
                       const Text(
                         'Cihaz Seçimi',
-                        style: TextStyle(
-                            fontFamily: 'Inter',
-                            color: AppColors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600),
+                        style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 12),
                       Container(
@@ -396,144 +326,131 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                           border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
                         ),
                         child: DropdownButtonHideUnderline(
-                          child: _isLoading 
+                          child: Obx(() => controller.isLoading.value 
                             ? const Padding(
                                 padding: EdgeInsets.all(16.0),
                                 child: Text('Cihazlar yükleniyor...', style: TextStyle(color: AppColors.textHint)),
                               )
                             : DropdownButton<Map<String, dynamic>>(
-                            value: _secilenCihaz,
+                            value: controller.secilenCihaz.value,
                             isExpanded: true,
                             hint: const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text(
-                                'Depodan Cihaz Seçin...',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    color: AppColors.textHint,
-                                    fontSize: 15),
-                              ),
+                              child: Text('Depodan Cihaz Seçin...', style: TextStyle(fontFamily: 'Inter', color: AppColors.textHint, fontSize: 15)),
                             ),
                             dropdownColor: AppColors.bgCard,
                             icon: const Padding(
                               padding: EdgeInsets.only(right: 16),
-                              child: Icon(Icons.keyboard_arrow_down_rounded,
-                                  color: AppColors.textHint),
+                              child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint),
                             ),
-                              items: _secilebilirCihazlar.map((cihaz) {
-                                return DropdownMenuItem<Map<String, dynamic>>(
-                                  value: cihaz,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                                    child: Row(
-                                      children: [
-                                        Icon(
+                            items: controller.secilebilirCihazlar.map((cihaz) {
+                              return DropdownMenuItem<Map<String, dynamic>>(
+                                value: cihaz,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        cihaz['tbl_kategori']?['tur'] == 'Sarf Malzeme' ? Icons.layers_outlined : Icons.devices_outlined,
+                                        size: 18,
+                                        color: cihaz['tbl_kategori']?['tur'] == 'Sarf Malzeme' ? AppColors.warning : AppColors.celikelGold,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
                                           cihaz['tbl_kategori']?['tur'] == 'Sarf Malzeme'
-                                              ? Icons.layers_outlined
-                                              : Icons.devices_outlined,
-                                          size: 18,
-                                          color: cihaz['tbl_kategori']?['tur'] == 'Sarf Malzeme'
-                                              ? AppColors.warning
-                                              : AppColors.celikelGold,
+                                              ? '${cihaz['marka_model']} (Stok: ${cihaz['adet'] ?? 0})'
+                                              : '${cihaz['cihaz_kodu']} - ${cihaz['marka_model']}',
+                                          style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14),
                                         ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            cihaz['tbl_kategori']?['tur'] == 'Sarf Malzeme'
-                                                ? '${cihaz['marka_model']} (Stok: ${cihaz['adet'] ?? 0})'
-                                                : '${cihaz['cihaz_kodu']} - ${cihaz['marka_model']}',
-                                            style: const TextStyle(
-                                                fontFamily: 'Inter',
-                                                color: AppColors.textPrimary,
-                                                fontSize: 14),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                );
-                              }).toList(),
-                            onChanged: (value) {
-                              setState(() {
-                                _secilenCihaz = value;
-                              });
-                            },
-                          ),
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (value) => controller.secilenCihaz.value = value,
+                          )),
                         ),
                       ),
+                      
                       // Seçilen cihaz bilgi kartı
-                      if (_secilenCihaz != null)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: _isSarfMalzeme
-                                ? AppColors.warning.withValues(alpha: 0.1)
-                                : AppColors.celikelGold.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: _isSarfMalzeme
-                                ? AppColors.warning.withValues(alpha: 0.4)
-                                : AppColors.celikelGold.withValues(alpha: 0.3)),
-                          ),
-                          child: Row(children: [
-                            Icon(_isSarfMalzeme ? Icons.layers_outlined : Icons.devices_rounded,
-                                color: _isSarfMalzeme ? AppColors.warning : AppColors.celikelGold, size: 20),
-                            const SizedBox(width: 10),
-                            Expanded(child: Text(
-                              _isSarfMalzeme
-                                  ? 'Sarf Malzeme • Depoda ${_secilenCihaz!['adet'] ?? 0} adet mevcut'
-                                  : 'Demirbaş • Tekil cihaz zimmetleniyor',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: _isSarfMalzeme ? AppColors.warning : AppColors.celikelGold,
-                                  fontSize: 13, fontWeight: FontWeight.w500),
-                            )),
-                          ]),
-                        ),
+                      Obx(() {
+                        if (controller.secilenCihaz.value != null) {
+                          return Container(
+                            margin: const EdgeInsets.only(top: 16, bottom: 16),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: controller.isSarfMalzeme
+                                  ? AppColors.warning.withValues(alpha: 0.1)
+                                  : AppColors.celikelGold.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: controller.isSarfMalzeme
+                                  ? AppColors.warning.withValues(alpha: 0.4)
+                                  : AppColors.celikelGold.withValues(alpha: 0.3)),
+                            ),
+                            child: Row(children: [
+                              Icon(controller.isSarfMalzeme ? Icons.layers_outlined : Icons.devices_rounded,
+                                  color: controller.isSarfMalzeme ? AppColors.warning : AppColors.celikelGold, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(
+                                controller.isSarfMalzeme
+                                    ? 'Sarf Malzeme • Depoda ${controller.secilenCihaz.value!['adet'] ?? 0} adet mevcut'
+                                    : 'Demirbaş • Tekil cihaz zimmetleniyor',
+                                style: TextStyle(fontFamily: 'Inter', color: controller.isSarfMalzeme ? AppColors.warning : AppColors.celikelGold, fontSize: 13, fontWeight: FontWeight.w500),
+                              )),
+                            ]),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
 
                       // Adet Girişi (Sarf Malzeme için)
-                      if (_isSarfMalzeme) ...[
-                        const Text(
-                          'Verilecek Adet',
-                          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary,
-                              fontSize: 15, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 12),
-                        CustomTextField(
-                          controller: _adetController,
-                          label: 'Adet',
-                          hint: '1',
-                          prefixIcon: Icons.format_list_numbered_rounded,
-                          keyboardType: TextInputType.number,
-                          validator: (value) {
-                            final a = int.tryParse(value ?? '');
-                            if (a == null || a <= 0) return 'Geçerli bir adet girin';
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 24),
-                      ],
+                      Obx(() {
+                        if (controller.isSarfMalzeme) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Verilecek Adet',
+                                style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 12),
+                              CustomTextField(
+                                controller: controller.adetController,
+                                label: 'Adet',
+                                hint: '1',
+                                prefixIcon: Icons.format_list_numbered_rounded,
+                                keyboardType: TextInputType.number,
+                                validator: (value) {
+                                  final a = int.tryParse(value ?? '');
+                                  if (a == null || a <= 0) return 'Geçerli bir adet girin';
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 24),
+                            ]
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
 
                       // Personel Sicil No
                       const Text(
                         'Zimmetlenecek Personel',
-                        style: TextStyle(
-                            fontFamily: 'Inter',
-                            color: AppColors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600),
+                        style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 12),
                       Row(children: [
                         Expanded(
                           child: CustomTextField(
-                            controller: _sicilController,
+                            controller: controller.sicilController,
                             label: 'Sicil No',
                             hint: 'Personel Sicil No',
                             prefixIcon: Icons.badge_outlined,
                             keyboardType: TextInputType.number,
                             textInputAction: TextInputAction.search,
-                            onFieldSubmitted: (_) => _personelSorgula(),
+                            onFieldSubmitted: (_) => controller.personelSorgula(),
                             validator: (value) {
                               if (value == null || value.isEmpty) return 'Lütfen sicil numarası girin';
                               return null;
@@ -550,48 +467,50 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                           ),
                           child: IconButton(
                             icon: const Icon(Icons.search_rounded, color: AppColors.celikelGold),
-                            onPressed: _personelSorgula,
+                            onPressed: controller.personelSorgula,
                             tooltip: 'Personeli Sorgula',
                           ),
                         ),
                       ]),
+                      
                       // Personel bilgisi gösterimi
-                      if (_bulunanPersonel != null)
-                        Container(
-                          margin: const EdgeInsets.only(top: 10),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: AppColors.success.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
-                          ),
-                          child: Row(children: [
-                            const Icon(Icons.person_outline, color: AppColors.success, size: 18),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${_bulunanPersonel!['ad_soyad']} • Sicil: ${_bulunanPersonel!['sicil_no']}',
-                              style: const TextStyle(fontFamily: 'Inter', color: AppColors.success, fontSize: 13),
+                      Obx(() {
+                        if (controller.bulunanPersonel.value != null) {
+                          return Container(
+                            margin: const EdgeInsets.only(top: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.success.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
                             ),
-                          ]),
-                        ),
+                            child: Row(children: [
+                              const Icon(Icons.person_outline, color: AppColors.success, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${controller.bulunanPersonel.value!['ad_soyad']} • Sicil: ${controller.bulunanPersonel.value!['sicil_no']}',
+                                style: const TextStyle(fontFamily: 'Inter', color: AppColors.success, fontSize: 13),
+                              ),
+                            ]),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
 
+                      const SizedBox(height: 24),
                       // Not / Açıklama
                       const Text(
                         'Ek Açıklama (İsteğe Bağlı)',
-                        style: TextStyle(
-                            fontFamily: 'Inter',
-                            color: AppColors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600),
+                        style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 12),
                       CustomTextField(
-                        controller: _notController,
+                        controller: controller.notController,
                         label: 'Not',
                         hint: 'Zimmet ile ilgili notunuz...',
                         prefixIcon: Icons.notes_rounded,
                         textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => _zimmetle(),
+                        onFieldSubmitted: (_) => controller.zimmetle(),
                       ),
                       
                       const SizedBox(height: 40),
@@ -600,13 +519,11 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                       SizedBox(
                         width: double.infinity,
                         height: 56,
-                        child: ElevatedButton(
-                          onPressed: _isSubmitting ? null : _zimmetle,
+                        child: Obx(() => ElevatedButton(
+                          onPressed: controller.isSubmitting.value ? null : controller.zimmetle,
                           style: ElevatedButton.styleFrom(
                             padding: EdgeInsets.zero,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
                           child: Ink(
                             decoration: BoxDecoration(
@@ -615,28 +532,18 @@ class _ZimmetVerScreenState extends State<ZimmetVerScreen>
                             ),
                             child: Container(
                               alignment: Alignment.center,
-                              child: _isSubmitting
+                              child: controller.isSubmitting.value
                                   ? const SizedBox(
-                                      width: 24,
-                                      height: 24,
-                                      child: CircularProgressIndicator(
-                                        color: AppColors.celikelDarkest,
-                                        strokeWidth: 3,
-                                      ),
+                                      width: 24, height: 24,
+                                      child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 3),
                                     )
                                   : const Text(
                                       'CİHAZI ZİMMETLE',
-                                      style: TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.celikelDarkest,
-                                        letterSpacing: 1.2,
-                                      ),
+                                      style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.celikelDarkest, letterSpacing: 1.2),
                                     ),
                             ),
                           ),
-                        ),
+                        )),
                       ),
                     ],
                   ),

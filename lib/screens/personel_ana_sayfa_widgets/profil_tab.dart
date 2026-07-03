@@ -5,80 +5,79 @@ import '../../../theme/app_theme.dart';
 import '../../../routes/app_routes.dart';
 import '../../../controllers/auth_controller.dart';
 
-class ProfilTab extends StatefulWidget {
-  const ProfilTab({super.key});
+class PersonelProfilTabController extends GetxController {
+  final AuthController auth = Get.find<AuthController>();
+  final formKey = GlobalKey<FormState>();
+  
+  final mevcutSifreCtrl = TextEditingController();
+  final yeniSifreCtrl = TextEditingController();
+  final yeniSifreTekrarCtrl = TextEditingController();
+  
+  final mevcutGizle = true.obs;
+  final yeniGizle = true.obs;
+  final tekrarGizle = true.obs;
+  final yukleniyor = false.obs;
 
   @override
-  State<ProfilTab> createState() => _ProfilTabState();
-}
-
-class _ProfilTabState extends State<ProfilTab> {
-  final AuthController _auth = Get.find<AuthController>();
-  final _formKey = GlobalKey<FormState>();
-  
-  final _mevcutSifreCtrl = TextEditingController();
-  final _yeniSifreCtrl = TextEditingController();
-  final _yeniSifreTekrarCtrl = TextEditingController();
-  
-  bool _mevcutGizle = true;
-  bool _yeniGizle = true;
-  bool _tekrarGizle = true;
-  bool _yukleniyor = false;
-
-  @override
-  void dispose() {
-    _mevcutSifreCtrl.dispose();
-    _yeniSifreCtrl.dispose();
-    _yeniSifreTekrarCtrl.dispose();
-    super.dispose();
+  void onClose() {
+    mevcutSifreCtrl.dispose();
+    yeniSifreCtrl.dispose();
+    yeniSifreTekrarCtrl.dispose();
+    super.onClose();
   }
 
-  Future<void> _sifreDegistir() async {
-    if (!_formKey.currentState!.validate()) return;
+  void toggleMevcutGizle() => mevcutGizle.value = !mevcutGizle.value;
+  void toggleYeniGizle() => yeniGizle.value = !yeniGizle.value;
+  void toggleTekrarGizle() => tekrarGizle.value = !tekrarGizle.value;
+
+  Future<void> sifreDegistir() async {
+    if (!formKey.currentState!.validate()) return;
     
-    setState(() => _yukleniyor = true);
+    yukleniyor.value = true;
     
     try {
       final client = Supabase.instance.client;
-      final kullaniciId = _auth.kullanici.value!['kullanici_id'];
+      final kullaniciId = auth.kullanici.value!['kullanici_id'];
       
-      // Mevcut şifre kontrol
       final kontrol = await client
           .from('tbl_kullanici')
           .select('kullanici_id')
           .eq('kullanici_id', kullaniciId)
-          .eq('sifre', _mevcutSifreCtrl.text.trim())
+          .eq('sifre', mevcutSifreCtrl.text.trim())
           .maybeSingle();
           
       if (kontrol == null) {
-        setState(() => _yukleniyor = false);
+        yukleniyor.value = false;
         Get.snackbar('Hata', 'Mevcut şifre hatalı!', backgroundColor: AppColors.error, colorText: Colors.white);
         return;
       }
       
-      // Şifre güncelle
       await client
           .from('tbl_kullanici')
-          .update({'sifre': _yeniSifreCtrl.text.trim()})
+          .update({'sifre': yeniSifreCtrl.text.trim()})
           .eq('kullanici_id', kullaniciId);
           
-      setState(() {
-        _yukleniyor = false;
-        _mevcutSifreCtrl.clear();
-        _yeniSifreCtrl.clear();
-        _yeniSifreTekrarCtrl.clear();
-      });
+      yukleniyor.value = false;
+      mevcutSifreCtrl.clear();
+      yeniSifreCtrl.clear();
+      yeniSifreTekrarCtrl.clear();
       
       Get.snackbar('Başarılı', 'Şifreniz başarıyla değiştirildi.', backgroundColor: AppColors.success, colorText: Colors.white);
       
     } catch (e) {
-      setState(() => _yukleniyor = false);
+      yukleniyor.value = false;
       Get.snackbar('Hata', 'İşlem başarısız: $e', backgroundColor: AppColors.error, colorText: Colors.white);
     }
   }
+}
+
+class ProfilTab extends StatelessWidget {
+  const ProfilTab({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(PersonelProfilTabController());
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -95,7 +94,6 @@ class _ProfilTabState extends State<ProfilTab> {
           ),
           const SizedBox(height: 24),
           
-          // Profil Bilgileri
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -103,7 +101,7 @@ class _ProfilTabState extends State<ProfilTab> {
               borderRadius: BorderRadius.circular(16),
             ),
             child: Obx(() {
-              final k = _auth.kullanici.value ?? {};
+              final k = controller.auth.kullanici.value ?? {};
               return Column(
                 children: [
                   const CircleAvatar(
@@ -138,70 +136,68 @@ class _ProfilTabState extends State<ProfilTab> {
           ),
           const SizedBox(height: 16),
           
-          // Şifre Değiştir Formu
           Form(
-            key: _formKey,
+            key: controller.formKey,
             child: Column(
               children: [
-                _buildSifreAlani(
-                  controller: _mevcutSifreCtrl,
+                Obx(() => _buildSifreAlani(
+                  controller: controller.mevcutSifreCtrl,
                   label: 'Mevcut Şifre',
-                  gizle: _mevcutGizle,
-                  onGizleToggle: () => setState(() => _mevcutGizle = !_mevcutGizle),
+                  gizle: controller.mevcutGizle.value,
+                  onGizleToggle: controller.toggleMevcutGizle,
                   validator: (v) => (v == null || v.isEmpty) ? 'Mevcut şifreyi girin' : null,
-                ),
+                )),
                 const SizedBox(height: 12),
-                _buildSifreAlani(
-                  controller: _yeniSifreCtrl,
+                Obx(() => _buildSifreAlani(
+                  controller: controller.yeniSifreCtrl,
                   label: 'Yeni Şifre',
-                  gizle: _yeniGizle,
-                  onGizleToggle: () => setState(() => _yeniGizle = !_yeniGizle),
+                  gizle: controller.yeniGizle.value,
+                  onGizleToggle: controller.toggleYeniGizle,
                   validator: (v) {
                     if (v == null || v.isEmpty) return 'Yeni şifreyi girin';
                     if (v.length < 4) return 'Şifre en az 4 karakter olmalı';
                     return null;
                   },
-                ),
+                )),
                 const SizedBox(height: 12),
-                _buildSifreAlani(
-                  controller: _yeniSifreTekrarCtrl,
+                Obx(() => _buildSifreAlani(
+                  controller: controller.yeniSifreTekrarCtrl,
                   label: 'Yeni Şifre (Tekrar)',
-                  gizle: _tekrarGizle,
-                  onGizleToggle: () => setState(() => _tekrarGizle = !_tekrarGizle),
+                  gizle: controller.tekrarGizle.value,
+                  onGizleToggle: controller.toggleTekrarGizle,
                   validator: (v) {
                     if (v == null || v.isEmpty) return 'Şifreyi tekrar girin';
-                    if (v != _yeniSifreCtrl.text) return 'Şifreler eşleşmiyor';
+                    if (v != controller.yeniSifreCtrl.text) return 'Şifreler eşleşmiyor';
                     return null;
                   },
-                ),
+                )),
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
                   height: 50,
-                  child: ElevatedButton(
-                    onPressed: _yukleniyor ? null : _sifreDegistir,
+                  child: Obx(() => ElevatedButton(
+                    onPressed: controller.yukleniyor.value ? null : controller.sifreDegistir,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.celikelGold,
                       foregroundColor: AppColors.celikelDarkest,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: _yukleniyor
+                    child: controller.yukleniyor.value
                         ? const CircularProgressIndicator(color: AppColors.celikelDarkest)
                         : const Text('Şifreyi Güncelle', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  ),
+                  )),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 24),
           
-          // Geçmiş İşlemler Butonu
           SizedBox(
             width: double.infinity,
             height: 50,
             child: OutlinedButton.icon(
               onPressed: () {
-                final user = _auth.kullanici.value;
+                final user = controller.auth.kullanici.value;
                 if (user != null) {
                   Get.toNamed(Routes.islemGecmisi, arguments: {'personelId': user['kullanici_id']});
                 }

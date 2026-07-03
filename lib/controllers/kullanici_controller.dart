@@ -118,7 +118,7 @@ class KullaniciController extends GetxController {
     }
   }
 
-  Future<bool> kullaniciSil(int kullaniciId) async {
+  Future<bool> kullaniciSil(int kullaniciId, {bool fetchAfter = true}) async {
     try {
       // İlişkili tüm geçmiş kayıtları sırayla temizle (Yabancı anahtar kısıtlamalarını aşmak için)
       try {
@@ -141,10 +141,26 @@ class KullaniciController extends GetxController {
       } catch (_) {}
 
       await _client.from("tbl_kullanici").delete().eq("kullanici_id", kullaniciId);
-      await fetchKullanicilar();
+      
+      if (fetchAfter) {
+        await fetchKullanicilar();
+      }
       return true;
     } catch (e) {
       rethrow;
+    }
+  }
+
+  Future<bool> topluKullaniciSil(List<int> kullaniciIdList) async {
+    try {
+      for (final id in kullaniciIdList) {
+        await kullaniciSil(id, fetchAfter: false);
+      }
+      await fetchKullanicilar();
+      return true;
+    } catch (e) {
+      Get.snackbar("Hata", "Toplu silme işleminde hata: $e", backgroundColor: ThemeColors.error, colorText: Colors.white);
+      return false;
     }
   }
 
@@ -249,13 +265,20 @@ class KullaniciController extends GetxController {
           }
         }
 
-        // Hâlâ bulunamadıysa bu geçerli bir kullanıcı şablonu değildir, dosyayı reddet!
-        if (sicilIndex == -1 || adIndex == -1) {
+        bool isDeviceExcel = false;
+        for (final header in okunanBasliklar) {
+           if (header.contains("marka") || header.contains("model") || header.contains("kategori") || header.contains("cihaz")) {
+              isDeviceExcel = true;
+           }
+        }
+
+        // Hâlâ bulunamadıysa veya cihaz exceli olduğu anlaşıldıysa dosyayı reddet!
+        if (isDeviceExcel || sicilIndex == -1 || adIndex == -1) {
           Get.back(); // Loader kapat
           isExcelProcessing.value = false;
           Get.snackbar(
             "Hata",
-            "Excel dosyası kullanıcı listesi formatında değil.\n"
+            "Seçtiğiniz dosya geçerli bir kullanıcı listesi değil (Cihaz/Envanter listesi olabilir).\n"
             "Okunan Sütunlar: ${okunanBasliklar.join(', ')}\n"
             "Dosyada en az 'Sicil No' ve 'Ad Soyad' sütunları bulunmalıdır.",
             backgroundColor: const Color(0xFFF44336),
@@ -366,8 +389,8 @@ class KullaniciController extends GetxController {
     try {
       // Önce excel dosyasını oluştur
       final excel = Excel.createExcel();
-      final sheet = excel["Kullanıcı Listesi"];
-      excel.setDefaultSheet("Kullanıcı Listesi");
+      excel.rename("Sheet1", "Kullanici_Listesi");
+      final sheet = excel["Kullanici_Listesi"];
 
       sheet.appendRow([
         TextCellValue("ID"),

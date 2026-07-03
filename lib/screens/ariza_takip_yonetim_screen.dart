@@ -4,42 +4,33 @@ import "../controllers/ariza_controller.dart";
 import "../theme/app_theme.dart";
 import "../widgets/common_widgets.dart";
 
-class ArizaTakipYonetimScreen extends StatefulWidget {
-  const ArizaTakipYonetimScreen({super.key});
+class ArizaTakipYonetimScreenController extends GetxController with GetSingleTickerProviderStateMixin {
+  late TabController tabController;
+  final TextEditingController aramaController = TextEditingController();
+  final ArizaController dataController = Get.put(ArizaController());
 
   @override
-  State<ArizaTakipYonetimScreen> createState() => _ArizaTakipYonetimScreenState();
-}
-
-class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  final TextEditingController _aramaController = TextEditingController();
-  final ArizaController controller = Get.put(ArizaController());
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
-        controller.seciliSekmeIndex.value = _tabController.index;
+  void onInit() {
+    super.onInit();
+    tabController = TabController(length: 2, vsync: this);
+    tabController.addListener(() {
+      if (!tabController.indexIsChanging) {
+        dataController.seciliSekmeIndex.value = tabController.index;
       }
     });
-    _aramaController.addListener(() {
-      controller.aramaMetni.value = _aramaController.text;
+    aramaController.addListener(() {
+      dataController.aramaMetni.value = aramaController.text;
     });
   }
 
   @override
-  void dispose() {
-    _tabController.dispose();
-    _aramaController.dispose();
-    Get.delete<ArizaController>();
-    super.dispose();
+  void onClose() {
+    tabController.dispose();
+    aramaController.dispose();
+    super.onClose();
   }
 
-  IconData _getCategoryIcon(String? kategoriAdi) {
+  IconData getCategoryIcon(String? kategoriAdi) {
     if (kategoriAdi == null) return Icons.devices_other_rounded;
     final name = kategoriAdi.toLowerCase();
     if (name.contains("bilgisayar") || name.contains("laptop") || name.contains("pc")) {
@@ -52,7 +43,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
     return Icons.devices_other_rounded;
   }
 
-  Color _getStatusColor(String? status) {
+  Color getStatusColor(String? status) {
     switch (status) {
       case "Açık":
         return AppColors.celikelGold;
@@ -67,12 +58,12 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
     }
   }
 
-  void _showActionBottomSheet(Map<String, dynamic> talep) {
+  void showActionBottomSheet(Map<String, dynamic> talep) {
     final cihaz = talep["tbl_cihaz"] ?? {};
     final kullanici = talep["tbl_kullanici"] ?? {};
     final kat = cihaz["tbl_kategori"] ?? {};
     final durum = talep["talep_durumu"];
-    final durumColor = _getStatusColor(durum);
+    final durumColor = getStatusColor(durum);
 
     Get.bottomSheet(
       Container(
@@ -84,7 +75,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
             topRight: Radius.circular(24),
           ),
         ),
-        child: Obx(() => Column(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -152,8 +143,8 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
               ),
             ),
             const SizedBox(height: 28),
-            if (durum == "Açık" || durum == "Serviste") ...[
-              controller.isActionLoading.value
+            if (durum == "Açık" || durum == "Serviste") 
+              Obx(() => dataController.isActionLoading.value
                   ? const Center(child: CircularProgressIndicator(color: AppColors.celikelGold))
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -172,7 +163,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
                                   onPressed: () async {
-                                    final res = await controller.updateTicketStatus(talep, "Serviste");
+                                    final res = await dataController.updateTicketStatus(talep, "Serviste");
                                     if (res) Get.back();
                                   },
                                 ),
@@ -190,7 +181,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                 ),
                                 onPressed: () async {
-                                  final res = await controller.updateTicketStatus(talep, "Çözüldü");
+                                  final res = await dataController.updateTicketStatus(talep, "Çözüldü");
                                   if (res) Get.back();
                                 },
                               ),
@@ -208,49 +199,54 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () async {
-                            final res = await controller.updateTicketStatus(talep, "CozulduZimmetle");
+                            final res = await dataController.updateTicketStatus(talep, "CozulduZimmetle");
                             if (res) Get.back();
                           },
                         ),
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          icon: const Icon(Icons.delete_forever_rounded, size: 18, color: AppColors.error),
+                          label: const Text("Cihazı Hurdaya Ayır"),
+                          style: TextButton.styleFrom(foregroundColor: AppColors.error, padding: const EdgeInsets.symmetric(vertical: 12)),
+                          onPressed: () {
+                            Get.dialog(
+                              AlertDialog(
+                                backgroundColor: AppColors.bgCard,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.error.withValues(alpha: 0.3))),
+                                title: const Text("Cihazı Hurdaya Ayır", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary)),
+                                content: const Text("Bu cihaz kalıcı olarak envanter dışı bırakılacak (HURDA). Onaylıyor musunuz?", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
+                                actions: [
+                                  TextButton(onPressed: () => Get.back(), child: const Text("İptal", style: TextStyle(color: AppColors.textSecondary))),
+                                  TextButton(
+                                    onPressed: () async {
+                                      Get.back(); // Dialog kapat
+                                      final res = await dataController.updateTicketStatus(talep, "Hurda");
+                                      if (res) Get.back(); // BottomSheet kapat
+                                    },
+                                    child: const Text("Evet, Hurda yap", style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ],
-                    ),
-              const SizedBox(height: 12),
-              if (!controller.isActionLoading.value)
-                TextButton.icon(
-                  icon: const Icon(Icons.delete_forever_rounded, size: 18, color: AppColors.error),
-                  label: const Text("Cihazı Hurdaya Ayır"),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.error, padding: const EdgeInsets.symmetric(vertical: 12)),
-                  onPressed: () {
-                    Get.dialog(
-                      AlertDialog(
-                        backgroundColor: AppColors.bgCard,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.error.withValues(alpha: 0.3))),
-                        title: const Text("Cihazı Hurdaya Ayır", style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary)),
-                        content: const Text("Bu cihaz kalıcı olarak envanter dışı bırakılacak (HURDA). Onaylıyor musunuz?", style: TextStyle(fontFamily: "Inter", color: AppColors.textSecondary)),
-                        actions: [
-                          TextButton(onPressed: () => Get.back(), child: const Text("İptal", style: TextStyle(color: AppColors.textSecondary))),
-                          TextButton(
-                            onPressed: () async {
-                              Get.back(); // Dialog kapat
-                              final res = await controller.updateTicketStatus(talep, "Hurda");
-                              if (res) Get.back(); // BottomSheet kapat
-                            },
-                            child: const Text("Evet, Hurda yap", style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-            ],
+                    )
+              ),
           ],
-        )),
+        ),
       ),
     );
   }
+}
+
+class ArizaTakipYonetimScreen extends StatelessWidget {
+  const ArizaTakipYonetimScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(ArizaTakipYonetimScreenController());
+
     return Scaffold(
       backgroundColor: AppColors.bgDark,
       appBar: AppBar(
@@ -266,7 +262,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
           onPressed: () => Get.back(),
         ),
         bottom: TabBar(
-          controller: _tabController,
+          controller: controller.tabController,
           indicatorColor: AppColors.celikelGold,
           labelColor: AppColors.celikelGold,
           unselectedLabelColor: AppColors.textHint,
@@ -298,17 +294,17 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                       ],
                     ),
                     child: TextField(
-                      controller: _aramaController,
+                      controller: controller.aramaController,
                       style: const TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontSize: 14),
                       decoration: InputDecoration(
                         hintText: "Cihaz, personel adı, sicili veya arıza ara...",
                         prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textHint, size: 20),
                         suffixIcon: Obx(() {
-                          if (controller.aramaMetni.value.isNotEmpty) {
+                          if (controller.dataController.aramaMetni.value.isNotEmpty) {
                             return IconButton(
                               icon: const Icon(Icons.clear_rounded, color: AppColors.textHint, size: 18),
                               onPressed: () {
-                                _aramaController.clear();
+                                controller.aramaController.clear();
                               },
                             );
                           }
@@ -324,12 +320,12 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                 ),
                 Expanded(
                   child: Obx(() {
-                    if (controller.isLoading.value) {
+                    if (controller.dataController.isLoading.value) {
                       return const Center(child: CircularProgressIndicator(color: AppColors.celikelGold));
                     }
-                    if (controller.filtrelenmisTalepler.isEmpty) {
+                    if (controller.dataController.filtrelenmisTalepler.isEmpty) {
                       return RefreshIndicator(
-                        onRefresh: () => controller.fetchTalepler(),
+                        onRefresh: () => controller.dataController.fetchTalepler(),
                         color: AppColors.celikelGold,
                         backgroundColor: AppColors.bgCard,
                         child: ListView(
@@ -340,13 +336,13 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                               child: Column(
                                 children: [
                                   Icon(
-                                    controller.seciliSekmeIndex.value == 0 ? Icons.build_circle_outlined : Icons.history_rounded,
+                                    controller.dataController.seciliSekmeIndex.value == 0 ? Icons.build_circle_outlined : Icons.history_rounded,
                                     color: AppColors.textHint,
                                     size: 48,
                                   ),
                                   const SizedBox(height: 16),
                                   Text(
-                                    controller.seciliSekmeIndex.value == 0 ? "Aktif arıza kaydı bulunmamaktadır." : "Kapatılmış arıza kaydı bulunmamaktadır.",
+                                    controller.dataController.seciliSekmeIndex.value == 0 ? "Aktif arıza kaydı bulunmamaktadır." : "Kapatılmış arıza kaydı bulunmamaktadır.",
                                     style: const TextStyle(fontFamily: "Inter", color: AppColors.textSecondary, fontSize: 13),
                                   ),
                                 ],
@@ -357,20 +353,20 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                       );
                     }
                     return RefreshIndicator(
-                      onRefresh: () => controller.fetchTalepler(),
+                      onRefresh: () => controller.dataController.fetchTalepler(),
                       color: AppColors.celikelGold,
                       backgroundColor: AppColors.bgCard,
                       child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                         padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
-                        itemCount: controller.filtrelenmisTalepler.length,
+                        itemCount: controller.dataController.filtrelenmisTalepler.length,
                         itemBuilder: (context, index) {
-                          final talep = controller.filtrelenmisTalepler[index];
+                          final talep = controller.dataController.filtrelenmisTalepler[index];
                           final cihaz = talep["tbl_cihaz"] ?? {};
                           final kullanici = talep["tbl_kullanici"] ?? {};
                           final kat = cihaz["tbl_kategori"] ?? {};
                           final durum = talep["talep_durumu"];
-                          final durumColor = _getStatusColor(durum);
+                          final durumColor = controller.getStatusColor(durum);
 
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 12),
@@ -389,7 +385,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                                     color: AppColors.celikelDark,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: Icon(_getCategoryIcon(kat["kategori_adi"]), color: AppColors.celikelGold, size: 22),
+                                  child: Icon(controller.getCategoryIcon(kat["kategori_adi"]), color: AppColors.celikelGold, size: 22),
                                 ),
                                 title: Text(
                                   cihaz["marka_model"] ?? "Bilinmeyen Cihaz",
@@ -424,7 +420,7 @@ class _ArizaTakipYonetimScreenState extends State<ArizaTakipYonetimScreen>
                                     style: TextStyle(fontFamily: "Inter", color: durumColor, fontSize: 10, fontWeight: FontWeight.bold),
                                   ),
                                 ),
-                                onTap: () => _showActionBottomSheet(talep),
+                                onTap: () => controller.showActionBottomSheet(talep),
                               ),
                             ),
                           );

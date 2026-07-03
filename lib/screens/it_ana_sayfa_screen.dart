@@ -12,36 +12,34 @@ import "it_ana_sayfa_widgets/zimmetler_tab.dart";
 import "it_ana_sayfa_widgets/bildirimler_tab.dart";
 import "it_ana_sayfa_widgets/profil_tab.dart";
 
-class ItAnaSayfaScreen extends StatefulWidget {
-  const ItAnaSayfaScreen({super.key});
+class ItAnaSayfaScreenController extends GetxController {
+  final selectedIndex = 0.obs;
+
+  final CihazController cihazController = Get.put(CihazController());
+  final ZimmetController zimmetController = Get.put(ZimmetController());
+  final BildirimController bildirimController = Get.put(BildirimController());
+  final DepoKategoriController depoKategoriController = Get.put(DepoKategoriController());
 
   @override
-  State<ItAnaSayfaScreen> createState() => _ItAnaSayfaScreenState();
-}
-
-class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
-  int _selectedIndex = 0;
-
-  final CihazController _cihazController = Get.put(CihazController());
-  final ZimmetController _zimmetController = Get.put(ZimmetController());
-  final BildirimController _bildirimController = Get.put(BildirimController());
-  final DepoKategoriController _depoKategoriController = Get.put(DepoKategoriController());
-
-  @override
-  void initState() {
-    super.initState();
-    // Build tamamlandıktan sonra fetch işlemlerini başlat
-    // (Obx build sırasında setState/markNeedsBuild hatasını önler)
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _cihazController.fetchStats();
-      _cihazController.fetchCihazlar();
-      _zimmetController.fetchZimmetler();
-      _bildirimController.fetchITBildirimler();
-      _depoKategoriController.verileriYukle();
+  void onInit() {
+    super.onInit();
+    Future.microtask(() {
+      cihazController.fetchStats();
+      cihazController.fetchCihazlar();
+      zimmetController.fetchZimmetler();
+      bildirimController.fetchITBildirimler();
+      depoKategoriController.verileriYukle();
     });
   }
 
-  void _cikisYap() {
+  void changeTab(int index) {
+    selectedIndex.value = index;
+    if (index == 1) cihazController.fetchCihazlar();
+    if (index == 2) zimmetController.fetchZimmetler();
+    if (index == 3) bildirimController.fetchITBildirimler();
+  }
+
+  void cikisYap() {
     Get.dialog(
       AlertDialog(
         backgroundColor: AppColors.bgCard,
@@ -70,9 +68,15 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
       ),
     );
   }
+}
+
+class ItAnaSayfaScreen extends StatelessWidget {
+  const ItAnaSayfaScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(ItAnaSayfaScreenController());
+
     return Scaffold(
       backgroundColor: AppColors.bgDark,
       appBar: AppBar(
@@ -88,7 +92,7 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
             ),
             const Spacer(),
             Obx(() {
-              final sayi = _bildirimController.okunmamisSayisi;
+              final sayi = controller.bildirimController.okunmamisSayisi;
               if (sayi == 0) return const SizedBox.shrink();
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -101,59 +105,52 @@ class _ItAnaSayfaScreenState extends State<ItAnaSayfaScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: AppColors.textHint),
-            onPressed: _cikisYap,
+            onPressed: controller.cikisYap,
             tooltip: "Çıkış Yap",
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: [
-          DashboardTab(),
-          CihazlarTab(),
-          ZimmetlerTab(),
-          BildirimlerTab(),
-          ProfilTab(),
-        ],
-      ),
+      body: Obx(() => IndexedStack(
+            index: controller.selectedIndex.value,
+            children: [
+              DashboardTab(),
+              CihazlarTab(),
+              ZimmetlerTab(),
+              BildirimlerTab(),
+              ProfilTab(),
+            ],
+          )),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.1), width: 1)),
         ),
-        child: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: (index) {
-            setState(() => _selectedIndex = index);
-            if (index == 1) _cihazController.fetchCihazlar();
-            if (index == 2) _zimmetController.fetchZimmetler();
-            if (index == 3) _bildirimController.fetchITBildirimler();
-          },
-          backgroundColor: AppColors.bgCard,
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: AppColors.celikelGold,
-          unselectedItemColor: AppColors.textHint,
-          selectedLabelStyle: const TextStyle(fontFamily: "Inter", fontSize: 12, fontWeight: FontWeight.w600),
-          unselectedLabelStyle: const TextStyle(fontFamily: "Inter", fontSize: 11),
-          items: [
-            const BottomNavigationBarItem(icon: Icon(Icons.dashboard_rounded), label: "Panel"),
-            const BottomNavigationBarItem(icon: Icon(Icons.devices_rounded), label: "Cihazlar"),
-            const BottomNavigationBarItem(icon: Icon(Icons.assignment_ind_rounded), label: "Zimmetler"),
-            BottomNavigationBarItem(
-              icon: Obx(() {
-                return Badge(
-                  isLabelVisible: _bildirimController.okunmamisSayisi > 0,
-                  label: Text(_bildirimController.okunmamisSayisi.toString()),
-                  child: const Icon(Icons.notifications_rounded),
-                );
-              }),
-              label: "Bildirimler",
-            ),
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.person_rounded),
-              label: "Profil",
-            ),
-          ],
-        ),
+        child: Obx(() => BottomNavigationBar(
+              currentIndex: controller.selectedIndex.value,
+              onTap: controller.changeTab,
+              backgroundColor: AppColors.bgCard,
+              type: BottomNavigationBarType.fixed,
+              selectedItemColor: AppColors.celikelGold,
+              unselectedItemColor: AppColors.textHint,
+              selectedLabelStyle: const TextStyle(fontFamily: "Inter", fontSize: 12, fontWeight: FontWeight.w600),
+              unselectedLabelStyle: const TextStyle(fontFamily: "Inter", fontSize: 11),
+              items: [
+                const BottomNavigationBarItem(icon: Icon(Icons.dashboard_rounded), label: "Panel"),
+                const BottomNavigationBarItem(icon: Icon(Icons.devices_rounded), label: "Cihazlar"),
+                const BottomNavigationBarItem(icon: Icon(Icons.assignment_ind_rounded), label: "Zimmetler"),
+                BottomNavigationBarItem(
+                  icon: Badge(
+                    isLabelVisible: controller.bildirimController.okunmamisSayisi > 0,
+                    label: Text(controller.bildirimController.okunmamisSayisi.toString()),
+                    child: const Icon(Icons.notifications_rounded),
+                  ),
+                  label: "Bildirimler",
+                ),
+                const BottomNavigationBarItem(
+                  icon: Icon(Icons.person_rounded),
+                  label: "Profil",
+                ),
+              ],
+            )),
       ),
     );
   }

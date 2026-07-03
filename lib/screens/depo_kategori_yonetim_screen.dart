@@ -4,36 +4,23 @@ import "../controllers/depo_kategori_controller.dart";
 import "../theme/app_theme.dart";
 import "../widgets/common_widgets.dart";
 
-class DepoKategoriYonetimScreen extends StatefulWidget {
-  const DepoKategoriYonetimScreen({super.key});
+class DepoKategoriYonetimScreenController extends GetxController with GetSingleTickerProviderStateMixin {
+  late TabController tabController;
+  final DepoKategoriController dataController = Get.find<DepoKategoriController>();
 
   @override
-  State<DepoKategoriYonetimScreen> createState() => _DepoKategoriYonetimScreenState();
-}
-
-class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  final DepoKategoriController controller = Get.put(DepoKategoriController());
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) {
-        setState(() {});
-      }
-    });
+  void onInit() {
+    super.onInit();
+    tabController = TabController(length: 2, vsync: this);
   }
 
   @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
+  void onClose() {
+    tabController.dispose();
+    super.onClose();
   }
 
-  void _yeniDepoEkleDialog() {
+  void yeniDepoEkleDialog() {
     final nameController = TextEditingController();
     final isSaving = false.obs;
 
@@ -81,7 +68,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
                     }
 
                     isSaving.value = true;
-                    final success = await controller.depoEkle(name);
+                    final success = await dataController.depoEkle(name);
                     isSaving.value = false;
                     if (success) {
                       Get.back();
@@ -100,7 +87,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     );
   }
 
-  void _yeniKategoriEkleDialog() {
+  void yeniKategoriEkleDialog() {
     final nameController = TextEditingController();
     final selectedType = "Donanım".obs;
     final isSaving = false.obs;
@@ -210,7 +197,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
                     }
 
                     isSaving.value = true;
-                    final success = await controller.kategoriEkle(name, selectedType.value);
+                    final success = await dataController.kategoriEkle(name, selectedType.value);
                     isSaving.value = false;
                     if (success) {
                       Get.back();
@@ -229,9 +216,9 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     );
   }
 
-  void _depoSilmeKontrol(Map<String, dynamic> depo) async {
+  void depoSilmeKontrol(Map<String, dynamic> depo) async {
     final int depoId = depo["depo_id"];
-    final int cihazSayisi = controller.depoCihazSayilari[depoId] ?? 0;
+    final int cihazSayisi = dataController.depoCihazSayilari[depoId] ?? 0;
 
     if (cihazSayisi > 0) {
       Get.dialog(
@@ -274,8 +261,8 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           ElevatedButton(
             onPressed: () async {
               Get.back();
-              _loaderGoster();
-              final success = await controller.depoSil(depoId);
+              loaderGoster();
+              final success = await dataController.depoSil(depoId);
               Get.back(); // Loader kapat
               if (success) {
                 Get.snackbar("Basarili", "Depo silindi");
@@ -289,9 +276,9 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     );
   }
 
-  void _kategoriSilmeKontrol(Map<String, dynamic> kat) async {
+  void kategoriSilmeKontrol(Map<String, dynamic> kat) async {
     final int katId = kat["kategori_id"];
-    final int cihazSayisi = controller.kategoriCihazSayilari[katId] ?? 0;
+    final int cihazSayisi = dataController.kategoriCihazSayilari[katId] ?? 0;
 
     if (cihazSayisi > 0) {
       Get.dialog(
@@ -334,8 +321,8 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           ElevatedButton(
             onPressed: () async {
               Get.back();
-              _loaderGoster();
-              final success = await controller.kategoriSil(katId);
+              loaderGoster();
+              final success = await dataController.kategoriSil(katId);
               Get.back(); // Loader kapat
               if (success) {
                 Get.snackbar("Basarili", "Kategori silindi");
@@ -349,15 +336,21 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     );
   }
 
-  void _loaderGoster() {
+  void loaderGoster() {
     Get.dialog(
       const Center(child: CircularProgressIndicator(color: AppColors.celikelGold)),
       barrierDismissible: false,
     );
   }
+}
+
+class DepoKategoriYonetimScreen extends StatelessWidget {
+  const DepoKategoriYonetimScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(DepoKategoriYonetimScreenController());
+
     return Scaffold(
       backgroundColor: AppColors.bgDark,
       appBar: AppBar(
@@ -373,7 +366,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           onPressed: () => Get.back(),
         ),
         bottom: TabBar(
-          controller: _tabController,
+          controller: controller.tabController,
           indicatorColor: AppColors.celikelGold,
           labelColor: AppColors.celikelGold,
           unselectedLabelColor: AppColors.textSecondary,
@@ -388,14 +381,14 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
         children: [
           const Positioned.fill(child: AnimatedParticleBackground()),
           Obx(() {
-            if (controller.isLoading.value) {
+            if (controller.dataController.isLoading.value) {
               return const Center(child: CircularProgressIndicator(color: AppColors.celikelGold));
             }
             return TabBarView(
-              controller: _tabController,
+              controller: controller.tabController,
               children: [
-                _buildDepolarTab(),
-                _buildKategorilerTab(),
+                _buildDepolarTab(controller),
+                _buildKategorilerTab(controller),
               ],
             );
           }),
@@ -404,7 +397,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     );
   }
 
-  Widget _buildDepolarTab() {
+  Widget _buildDepolarTab(DepoKategoriYonetimScreenController controller) {
     return Column(
       children: [
         Padding(
@@ -417,7 +410,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
                 style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
               ),
               ElevatedButton.icon(
-                onPressed: _yeniDepoEkleDialog,
+                onPressed: controller.yeniDepoEkleDialog,
                 icon: const Icon(Icons.add_rounded, color: AppColors.celikelDarkest, size: 18),
                 label: const Text("Depo Ekle", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
@@ -432,11 +425,11 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           child: Obx(() => ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 physics: const BouncingScrollPhysics(),
-                itemCount: controller.depolar.length,
+                itemCount: controller.dataController.depolar.length,
                 itemBuilder: (context, index) {
-                  final depo = controller.depolar[index];
+                  final depo = controller.dataController.depolar[index];
                   final int depoId = depo["depo_id"];
-                  final int count = controller.depoCihazSayilari[depoId] ?? 0;
+                  final int count = controller.dataController.depoCihazSayilari[depoId] ?? 0;
                   final isDefault = depo["depo_adi"] == "Normal" || depo["depo_adi"] == "Ariza Deposu" || depo["depo_adi"] == "Arıza Deposu";
 
                   return Container(
@@ -464,7 +457,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
                           ? const Icon(Icons.lock_outline_rounded, color: AppColors.textHint, size: 18)
                           : IconButton(
                               icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-                              onPressed: () => _depoSilmeKontrol(depo),
+                              onPressed: () => controller.depoSilmeKontrol(depo),
                             ),
                     ),
                   );
@@ -475,7 +468,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
     );
   }
 
-  Widget _buildKategorilerTab() {
+  Widget _buildKategorilerTab(DepoKategoriYonetimScreenController controller) {
     return Column(
       children: [
         Padding(
@@ -488,7 +481,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
                 style: TextStyle(fontFamily: "Inter", color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
               ),
               ElevatedButton.icon(
-                onPressed: _yeniKategoriEkleDialog,
+                onPressed: controller.yeniKategoriEkleDialog,
                 icon: const Icon(Icons.add_rounded, color: AppColors.celikelDarkest, size: 18),
                 label: const Text("Kategori Ekle", style: TextStyle(fontFamily: "Inter", color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
@@ -503,11 +496,11 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
           child: Obx(() => ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 physics: const BouncingScrollPhysics(),
-                itemCount: controller.kategoriler.length,
+                itemCount: controller.dataController.kategoriler.length,
                 itemBuilder: (context, index) {
-                  final kat = controller.kategoriler[index];
+                  final kat = controller.dataController.kategoriler[index];
                   final int katId = kat["kategori_id"];
-                  final int count = controller.kategoriCihazSayilari[katId] ?? 0;
+                  final int count = controller.dataController.kategoriCihazSayilari[katId] ?? 0;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -532,7 +525,7 @@ class _DepoKategoriYonetimScreenState extends State<DepoKategoriYonetimScreen>
                       ),
                       trailing: IconButton(
                         icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
-                        onPressed: () => _kategoriSilmeKontrol(kat),
+                        onPressed: () => controller.kategoriSilmeKontrol(kat),
                       ),
                     ),
                   );

@@ -127,102 +127,100 @@ class BildirimlerTab extends StatelessWidget {
   void _yeniBildirimGonder(BuildContext context) {
     final baslikCtrl = TextEditingController();
     final icerikCtrl = TextEditingController();
-    String seciliHedef = 'personel';
-    bool isLoading = false;
+    final seciliHedef = 'personel'.obs;
+    final isLoading = false.obs;
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.bgCard,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(ctx).viewInsets.bottom,
-                left: 20, right: 20, top: 20,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('Yeni Bildirim Gönder', style: TextStyle(color: AppColors.celikelGold, fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: seciliHedef,
-                    dropdownColor: AppColors.bgCard,
-                    style: const TextStyle(color: Colors.white, fontFamily: 'Inter'),
-                    decoration: const InputDecoration(
-                      labelText: 'Kime Gönderilecek?',
-                      labelStyle: TextStyle(color: AppColors.textHint),
-                      filled: true, fillColor: AppColors.bgInput,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'personel', child: Text('Sadece Personellere (Normal)')),
-                      DropdownMenuItem(value: 'it', child: Text('Sadece IT Yetkililerine')),
-                      DropdownMenuItem(value: 'hepsi', child: Text('Herkese (Tüm Kullanıcılar)')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => seciliHedef = val);
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: baslikCtrl,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: const InputDecoration(
-                      labelText: 'Bildirim Başlığı',
-                      labelStyle: TextStyle(color: AppColors.textHint),
-                      filled: true, fillColor: AppColors.bgInput,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: icerikCtrl,
-                    maxLines: 3,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: const InputDecoration(
-                      labelText: 'Bildirim İçeriği',
-                      labelStyle: TextStyle(color: AppColors.textHint),
-                      filled: true, fillColor: AppColors.bgInput,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton(
-                    onPressed: isLoading ? null : () async {
-                      if (baslikCtrl.text.isEmpty || icerikCtrl.text.isEmpty) {
-                        Get.snackbar('Hata', 'Lütfen başlık ve içerik giriniz', backgroundColor: AppColors.error, colorText: Colors.white);
-                        return;
-                      }
-                      setState(() => isLoading = true);
-                      
-                      bool basarili = await bildirimController.bildirimGonder(
-                        baslik: baslikCtrl.text.trim(),
-                        icerik: icerikCtrl.text.trim(),
-                        hedefKitle: seciliHedef,
-                      );
-                      
-                      setState(() => isLoading = false);
-                      
-                      if (basarili) {
-                        Navigator.pop(ctx);
-                        String kimeStr = seciliHedef == 'personel' ? 'Personellere' : (seciliHedef == 'it' ? 'IT Yetkililerine' : 'Herkese');
-                        Get.snackbar('Başarılı', 'Bildirim $kimeStr gönderildi', backgroundColor: AppColors.success, colorText: Colors.white);
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.celikelGold, padding: const EdgeInsets.symmetric(vertical: 16)),
-                    child: isLoading 
-                      ? const CircularProgressIndicator(color: AppColors.celikelDarkest)
-                      : const Text('Gönder', style: TextStyle(color: AppColors.celikelDarkest, fontWeight: FontWeight.bold, fontSize: 16)),
-                  ),
-                  const SizedBox(height: 20),
+    Get.bottomSheet(
+      Obx(() => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+          left: 20, right: 20, top: 20,
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.bgCard,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Yeni Bildirim Gönder', style: TextStyle(color: AppColors.celikelGold, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: seciliHedef.value,
+                dropdownColor: AppColors.bgCard,
+                style: const TextStyle(color: Colors.white, fontFamily: 'Inter'),
+                decoration: const InputDecoration(
+                  labelText: 'Kime Gönderilecek?',
+                  labelStyle: TextStyle(color: AppColors.textHint),
+                  filled: true, fillColor: AppColors.bgInput,
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'personel', child: Text('Sadece Personellere (Normal)')),
+                  DropdownMenuItem(value: 'it', child: Text('Sadece IT Yetkililerine')),
+                  DropdownMenuItem(value: 'hepsi', child: Text('Herkese (Tüm Kullanıcılar)')),
                 ],
+                onChanged: (val) {
+                  if (val != null) seciliHedef.value = val;
+                },
               ),
-            );
-          }
-        );
-      },
+              const SizedBox(height: 12),
+              TextField(
+                controller: baslikCtrl,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Bildirim Başlığı',
+                  labelStyle: TextStyle(color: AppColors.textHint),
+                  filled: true, fillColor: AppColors.bgInput,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: icerikCtrl,
+                maxLines: 3,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Bildirim İçeriği',
+                  labelStyle: TextStyle(color: AppColors.textHint),
+                  filled: true, fillColor: AppColors.bgInput,
+                ),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: isLoading.value ? null : () async {
+                  if (baslikCtrl.text.isEmpty || icerikCtrl.text.isEmpty) {
+                    Get.snackbar('Hata', 'Lütfen başlık ve içerik giriniz', backgroundColor: AppColors.error, colorText: Colors.white);
+                    return;
+                  }
+                  isLoading.value = true;
+
+                  bool basarili = await bildirimController.bildirimGonder(
+                    baslik: baslikCtrl.text.trim(),
+                    icerik: icerikCtrl.text.trim(),
+                    hedefKitle: seciliHedef.value,
+                  );
+
+                  isLoading.value = false;
+
+                  if (basarili) {
+                    Get.back();
+                    String kimeStr = seciliHedef.value == 'personel' ? 'Personellere' : (seciliHedef.value == 'it' ? 'IT Yetkililerine' : 'Herkese');
+                    Get.snackbar('Başarılı', 'Bildirim $kimeStr gönderildi', backgroundColor: AppColors.success, colorText: Colors.white);
+                  }
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.celikelGold, padding: const EdgeInsets.symmetric(vertical: 16)),
+                child: isLoading.value
+                  ? const CircularProgressIndicator(color: AppColors.celikelDarkest)
+                  : const Text('Gönder', style: TextStyle(color: AppColors.celikelDarkest, fontWeight: FontWeight.bold, fontSize: 16)),
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      )),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
     );
   }
 }

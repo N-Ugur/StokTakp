@@ -4,55 +4,44 @@ import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../controllers/auth_controller.dart';
 
-/// Kullanıcı Giriş Ekranı (GetX versiyonu).
-/// Animasyonlar basitleştirildi, durum yönetimi AuthController'a aktarıldı.
-class LoginScreen extends StatefulWidget {
+class LoginScreenController extends GetxController {
+  final formKey = GlobalKey<FormState>();
+  final sicilController = TextEditingController();
+  final sifreController = TextEditingController();
+
+  final AuthController authController = Get.find<AuthController>();
+
+  @override
+  void onClose() {
+    sicilController.dispose();
+    sifreController.dispose();
+    super.onClose();
+  }
+
+  void girisYap() {
+    if (!formKey.currentState!.validate()) return;
+    authController.girisYap(sicilController.text, sifreController.text);
+  }
+}
+
+class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
-}
-
-class _LoginScreenState extends State<LoginScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _sicilController = TextEditingController();
-  final _sifreController = TextEditingController();
-
-  // GetX Auth Controller
-  final AuthController _authController = Get.find<AuthController>();
-
-  @override
-  void dispose() {
-    _sicilController.dispose();
-    _sifreController.dispose();
-    super.dispose();
-  }
-
-  void _girisYap() {
-    if (!_formKey.currentState!.validate()) return;
-
-    // AuthController üzerinden giriş işlemini tetikliyoruz
-    _authController.girisYap(_sicilController.text, _sifreController.text);
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final controller = Get.put(LoginScreenController());
     final size = MediaQuery.of(context).size;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          // ── Arka plan ──────────────────────────────────────────────────
           Container(
             decoration: const BoxDecoration(
               gradient: AppColors.backgroundGradient,
             ),
           ),
-
-          // ── Animasyonlu grid deseni (Ortak widget içinde var) ───────────
           const Positioned.fill(child: AnimatedParticleBackground()),
-
-          // ── Sol üst köşe altın glow ──────────────────────────────────────
           Positioned(
             top: -80,
             left: -80,
@@ -70,8 +59,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ),
-
-          // ── Sağ alt köşe petrol glow ─────────────────────────────────────
           Positioned(
             bottom: -120,
             right: -80,
@@ -89,8 +76,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ),
-
-          // ── Ana içerik ──────────────────────────────────────────────────
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -104,13 +89,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const SizedBox(height: 40),
-
-                      // ╔══════════════════════════════════════════╗
-                      // ║           LOGO VE MARKA ALANI            ║
-                      // ╚══════════════════════════════════════════╝
                       _buildLogo(),
                       const SizedBox(height: 20),
-
                       const Text(
                         'ÇELİKEL',
                         style: TextStyle(
@@ -122,7 +102,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -164,12 +143,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 44),
-
-                      // ╔══════════════════════════════════════════╗
-                      // ║              GİRİŞ FORMU                 ║
-                      // ╚══════════════════════════════════════════╝
                       Container(
                         padding: const EdgeInsets.all(30),
                         decoration: BoxDecoration(
@@ -186,16 +160,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               offset: const Offset(0, 20),
                             ),
                             BoxShadow(
-                              color: AppColors.celikelGold.withValues(
-                                alpha: 0.06,
-                              ),
+                              color: AppColors.celikelGold.withValues(alpha: 0.06),
                               blurRadius: 60,
                               spreadRadius: -5,
                             ),
                           ],
                         ),
                         child: Form(
-                          key: _formKey,
+                          key: controller.formKey,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -234,11 +206,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ),
                               ),
-
                               const SizedBox(height: 28),
-
                               CustomTextField(
-                                controller: _sicilController,
+                                controller: controller.sicilController,
                                 label: 'SİCİL NO',
                                 hint: "Sicil no'nuz",
                                 prefixIcon: Icons.badge_outlined,
@@ -254,17 +224,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                   return null;
                                 },
                               ),
-
                               const SizedBox(height: 18),
-
                               CustomTextField(
-                                controller: _sifreController,
+                                controller: controller.sifreController,
                                 label: 'ŞİFRE',
                                 hint: 'Şifrenizi girin',
                                 prefixIcon: Icons.lock_outline_rounded,
                                 isPassword: true,
                                 textInputAction: TextInputAction.done,
-                                onFieldSubmitted: (_) => _girisYap(),
+                                onFieldSubmitted: (_) => controller.girisYap(),
                                 validator: (value) {
                                   if (value == null || value.isEmpty) {
                                     return 'Şifre boş bırakılamaz';
@@ -275,13 +243,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                   return null;
                                 },
                               ),
-
                               const SizedBox(height: 10),
-
-                              // Hata mesajı (Obx ile dinleniyor)
                               Obx(() {
-                                if (_authController.errorMessage.value !=
-                                    null) {
+                                if (controller.authController.errorMessage.value != null) {
                                   return Container(
                                     margin: const EdgeInsets.only(top: 8),
                                     padding: const EdgeInsets.symmetric(
@@ -289,14 +253,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                       vertical: 12,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.error.withValues(
-                                        alpha: 0.1,
-                                      ),
+                                      color: AppColors.error.withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: AppColors.error.withValues(
-                                          alpha: 0.3,
-                                        ),
+                                        color: AppColors.error.withValues(alpha: 0.3),
                                       ),
                                     ),
                                     child: Row(
@@ -309,7 +269,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         const SizedBox(width: 10),
                                         Expanded(
                                           child: Text(
-                                            _authController.errorMessage.value!,
+                                            controller.authController.errorMessage.value!,
                                             style: const TextStyle(
                                               fontFamily: 'Inter',
                                               color: AppColors.error,
@@ -323,18 +283,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                 }
                                 return const SizedBox.shrink();
                               }),
-
                               const SizedBox(height: 28),
-
-                              // Giriş Butonu
-                              _buildLoginButton(),
+                              _buildLoginButton(controller),
                             ],
                           ),
                         ),
                       ),
-
                       const SizedBox(height: 32),
-
                       Column(
                         children: [
                           const Text(
@@ -352,9 +307,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             'v1.0 (GetX)',
                             style: TextStyle(
                               fontFamily: 'Inter',
-                              color: AppColors.celikelGold.withValues(
-                                alpha: 0.5,
-                              ),
+                              color: AppColors.celikelGold.withValues(alpha: 0.5),
                               fontSize: 10,
                             ),
                             textAlign: TextAlign.center,
@@ -434,13 +387,13 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildLoginButton() {
+  Widget _buildLoginButton(LoginScreenController controller) {
     return SizedBox(
       height: 56,
       child: Obx(() {
-        final isLoading = _authController.isLoading.value;
+        final isLoading = controller.authController.isLoading.value;
         return ElevatedButton(
-          onPressed: isLoading ? null : _girisYap,
+          onPressed: isLoading ? null : controller.girisYap,
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.transparent,
             shadowColor: Colors.transparent,

@@ -3,50 +3,49 @@ import 'package:get/get.dart';
 import '../../../theme/app_theme.dart';
 import '../../../controllers/personel_controller.dart';
 
-class ArizaBildirTab extends StatefulWidget {
-  const ArizaBildirTab({super.key});
-
-  @override
-  State<ArizaBildirTab> createState() => _ArizaBildirTabState();
-}
-
-class _ArizaBildirTabState extends State<ArizaBildirTab> {
+class ArizaBildirTabController extends GetxController {
   final PersonelController personelController = Get.find<PersonelController>();
-  final _formKey = GlobalKey<FormState>();
-  final _aciklamaController = TextEditingController();
+  final formKey = GlobalKey<FormState>();
+  final aciklamaController = TextEditingController();
   
-  Map<String, dynamic>? _secilenZimmet;
+  final secilenZimmet = Rxn<Map<String, dynamic>>();
 
   @override
-  void dispose() {
-    _aciklamaController.dispose();
-    super.dispose();
+  void onClose() {
+    aciklamaController.dispose();
+    super.onClose();
   }
 
-  void _gonderAriza() async {
-    if (_secilenZimmet == null) {
+  void gonderAriza() async {
+    if (secilenZimmet.value == null) {
       Get.snackbar('Uyarı', 'Lütfen arızalı cihazı seçin.', backgroundColor: AppColors.warning, colorText: Colors.black);
       return;
     }
 
-    if (_formKey.currentState!.validate()) {
-      final cihazId = _secilenZimmet!['cihaz_id'];
-      final basarili = await personelController.arizaBildir(cihazId, _aciklamaController.text.trim());
+    if (formKey.currentState!.validate()) {
+      final cihazId = secilenZimmet.value!['cihaz_id'];
+      final basarili = await personelController.arizaBildir(cihazId, aciklamaController.text.trim());
       
       if (basarili) {
-        _aciklamaController.clear();
-        setState(() => _secilenZimmet = null);
+        aciklamaController.clear();
+        secilenZimmet.value = null;
         Get.snackbar('Başarılı', 'Arıza bildirimi gönderildi.', backgroundColor: AppColors.success, colorText: Colors.white);
       }
     }
   }
+}
+
+class ArizaBildirTab extends StatelessWidget {
+  const ArizaBildirTab({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(ArizaBildirTabController());
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Form(
-        key: _formKey,
+        key: controller.formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -66,20 +65,19 @@ class _ArizaBildirTabState extends State<ArizaBildirTab> {
             ),
             const SizedBox(height: 24),
             
-            // Cihaz Seçimi
             const Text('Arızalı Cihaz', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Obx(() {
-              if (personelController.isLoading.value) {
+              if (controller.personelController.isLoading.value) {
                 return const CircularProgressIndicator(color: AppColors.celikelGold);
               }
-              final liste = personelController.cihazlarim;
+              final liste = controller.personelController.cihazlarim;
               if (liste.isEmpty) {
                 return const Text('Üzerinize zimmetli cihaz bulunmuyor.', style: TextStyle(color: AppColors.error));
               }
 
               return DropdownButtonFormField<Map<String, dynamic>>(
-                value: _secilenZimmet,
+                value: controller.secilenZimmet.value,
                 dropdownColor: AppColors.bgDark,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
@@ -93,17 +91,16 @@ class _ArizaBildirTabState extends State<ArizaBildirTab> {
                   final ad = '${cihaz['marka_model']} (${cihaz['cihaz_kodu']})';
                   return DropdownMenuItem(value: zimmet, child: Text(ad));
                 }).toList(),
-                onChanged: (val) => setState(() => _secilenZimmet = val),
+                onChanged: (val) => controller.secilenZimmet.value = val,
               );
             }),
 
             const SizedBox(height: 24),
             
-            // Açıklama
             const Text('Sorun Açıklaması', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             TextFormField(
-              controller: _aciklamaController,
+              controller: controller.aciklamaController,
               maxLines: 4,
               style: const TextStyle(color: Colors.white),
               decoration: InputDecoration(
@@ -118,14 +115,13 @@ class _ArizaBildirTabState extends State<ArizaBildirTab> {
             
             const SizedBox(height: 32),
             
-            // Gönder Butonu
             SizedBox(
               width: double.infinity,
               height: 50,
               child: Obx(() {
-                final yukleniyor = personelController.arizaSubmitting.value;
+                final yukleniyor = controller.personelController.arizaSubmitting.value;
                 return ElevatedButton(
-                  onPressed: yukleniyor ? null : _gonderAriza,
+                  onPressed: yukleniyor ? null : controller.gonderAriza,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.celikelGold,
                     foregroundColor: AppColors.celikelDarkest,

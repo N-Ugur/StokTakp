@@ -11,210 +11,73 @@ import 'dart:io';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
-class IadeArizaAlScreen extends StatefulWidget {
-  const IadeArizaAlScreen({super.key});
-
-  @override
-  State<IadeArizaAlScreen> createState() => _IadeArizaAlScreenState();
-}
-
-class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
-    with SingleTickerProviderStateMixin {
-  final _formKey = GlobalKey<FormState>();
-  final TextEditingController _sicilController = TextEditingController();
-  final TextEditingController _aciklamaController = TextEditingController();
+class IadeArizaAlController extends GetxController with GetSingleTickerProviderStateMixin {
+  final formKey = GlobalKey<FormState>();
+  final sicilController = TextEditingController();
+  final aciklamaController = TextEditingController();
   
-  final ZimmetController _zimmetController = Get.find<ZimmetController>();
+  final _zimmetController = Get.find<ZimmetController>();
 
-  List<Map<String, dynamic>> _kullaniciCihazlari = [];
-  Map<String, dynamic>? _secilenCihaz;
-  String _islemTuru = 'saglam_iade'; // 'saglam_iade' veya 'arizali_iade'
-  bool _isSubmitting = false;
-  bool _isLoading = false;
+  final kullaniciCihazlari = <Map<String, dynamic>>[].obs;
+  final secilenCihaz = Rxn<Map<String, dynamic>>();
+  final islemTuru = 'saglam_iade'.obs;
+  final isSubmitting = false.obs;
+  final isLoading = false.obs;
 
-  late AnimationController _animController;
-  late Animation<double> _fadeAnim;
+  late AnimationController animController;
+  late Animation<double> fadeAnim;
 
   @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
+  void onInit() {
+    super.onInit();
+    animController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600));
-    _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
-        CurvedAnimation(parent: _animController, curve: Curves.easeOut));
-    _animController.forward();
+    fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
+        CurvedAnimation(parent: animController, curve: Curves.easeOut));
+    animController.forward();
   }
 
   @override
-  void dispose() {
-    _sicilController.dispose();
-    _aciklamaController.dispose();
-    _animController.dispose();
-    super.dispose();
+  void onClose() {
+    sicilController.dispose();
+    aciklamaController.dispose();
+    animController.dispose();
+    super.onClose();
   }
 
-  /// Girilen sicil numarasına sahip personeli bulup, üzerindeki aktif cihaz zimmetlerini çeken fonksiyon.
-  void _sicilNoSorgula() async {
-    final sicil = _sicilController.text.trim();
+  Future<void> sicilNoSorgula() async {
+    final sicil = sicilController.text.trim();
     if (sicil.isEmpty) return;
 
-    setState(() {
-      _isLoading = true;
-      _kullaniciCihazlari = [];
-      _secilenCihaz = null;
-    });
+    isLoading.value = true;
+    kullaniciCihazlari.clear();
+    secilenCihaz.value = null;
 
     try {
       final activeZimmets = await _zimmetController.getPersonelAktifZimmetler(sicil);
+      
+      kullaniciCihazlari.assignAll(activeZimmets);
+      isLoading.value = false;
 
-      if (mounted) {
-        setState(() {
-          _kullaniciCihazlari = activeZimmets;
-          _isLoading = false;
-        });
-
-        // Eğer aktif zimmet kaydı yoksa uyarı göster
-        if (_kullaniciCihazlari.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('$sicil numaralı personele ait aktif zimmet bulunamadı.',
-                  style: const TextStyle(fontFamily: 'Inter')),
-              backgroundColor: AppColors.error,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+      if (kullaniciCihazlari.isEmpty) {
+        Get.snackbar(
+          'Bilgi', 
+          '$sicil numaralı personele ait aktif zimmet bulunamadı.',
+          backgroundColor: AppColors.error,
+          colorText: Colors.white,
+        );
       }
     } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Hata: $e', style: const TextStyle(fontFamily: 'Inter')),
-            backgroundColor: AppColors.error,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      isLoading.value = false;
+      Get.snackbar('Hata', 'Hata: $e', backgroundColor: AppColors.error, colorText: Colors.white);
     }
   }
 
-  /// Cihaz iade veya arıza alma işlemini tamamlayan ana işlem fonksiyonu.
-  void _islemiTamamla() async {
-    if (_formKey.currentState!.validate() && _secilenCihaz != null) {
-      setState(() => _isSubmitting = true);
-
-      try {
-        final zimmetId = _secilenCihaz!['zimmet_id'];
-        final cihaz = _secilenCihaz!['tbl_cihaz'];
-        final cihazId = cihaz['cihaz_id'];
-        final kullaniciId = _secilenCihaz!['kullanici_id'];
-        final aciklama = _aciklamaController.text.trim();
-        final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
-
-        final success = await _zimmetController.iadeAl(
-          zimmetId: zimmetId,
-          cihazId: cihazId,
-          kullaniciId: kullaniciId,
-          islemTuru: _islemTuru,
-          aciklama: aciklama,
-          itId: itId,
-        );
-
-        if (success) {
-          // İstatistikleri ve cihaz listesini de tetikle
-          Get.find<CihazController>().fetchCihazlar();
-          Get.find<CihazController>().fetchStats();
-
-          if (mounted) {
-            setState(() => _isSubmitting = false);
-
-            final cihazKodu = cihaz['cihaz_kodu'] ?? '';
-            String islemMetni = _islemTuru == 'saglam_iade'
-                ? 'sağlam olarak depoya iade alındı'
-                : 'arızalı olarak Arıza Deposu\'na gönderildi';
-
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Row(
-                  children: [
-                    Icon(
-                      _islemTuru == 'saglam_iade'
-                          ? Icons.check_circle_outline
-                          : Icons.build_circle_outlined,
-                      color: _islemTuru == 'saglam_iade'
-                          ? AppColors.success
-                          : AppColors.warning,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '$cihazKodu kodlu cihaz $islemMetni.',
-                        style: const TextStyle(
-                            fontFamily: 'Inter', color: AppColors.textPrimary),
-                      ),
-                    ),
-                  ],
-                ),
-                backgroundColor: AppColors.bgCard,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(
-                      color: _islemTuru == 'saglam_iade'
-                          ? AppColors.success.withValues(alpha: 0.5)
-                          : AppColors.warning.withValues(alpha: 0.5)),
-                ),
-                duration: const Duration(seconds: 4),
-                action: SnackBarAction(
-                  label: 'Tutanak Oluştur',
-                  textColor: AppColors.celikelGold,
-                  onPressed: () => _iadeBelgesiOlustur(
-                    cihaz: cihaz,
-                    kullaniciId: kullaniciId,
-                  ),
-                ),
-              ),
-            );
-
-            Get.back();
-          }
-        } else {
-          if (mounted) {
-            setState(() => _isSubmitting = false);
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() => _isSubmitting = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Hata: $e', style: const TextStyle(fontFamily: 'Inter')),
-              backgroundColor: AppColors.error,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
-    } else if (_secilenCihaz == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Lütfen iade/arıza alınacak bir cihaz seçin.',
-              style: TextStyle(fontFamily: 'Inter')),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
-
-  /// Word/HTML iade tutanağı oluşturur ve kaydet/yazdır seçeneği sunar
-  Future<void> _iadeBelgesiOlustur({
+  Future<void> iadeBelgesiOlustur({
     required Map<String, dynamic> cihaz,
     required int kullaniciId,
   }) async {
     try {
-      // Personel bilgilerini çek
       final personel = await Supabase.instance.client
           .from('tbl_kullanici')
           .select('ad_soyad, sicil_no')
@@ -234,7 +97,6 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
       
       final itAd = Get.find<AuthController>().kullanici.value?['ad_soyad'] ?? '';
 
-      // Mobile/Web cihazlarda Python desteklenmiyor: sadece desktop'ta
       if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
         Get.snackbar(
           'Bilgi',
@@ -247,13 +109,12 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
 
       final dosyaYolu = await FilePicker.platform.saveFile(
         dialogTitle: 'İade Tutanağını Kaydet',
-        fileName: 'Iade_$sicilNo${cihazKodu.isNotEmpty ? '_$cihazKodu' : ''}_$tarihStr.docx',
+        fileName: 'Iade_${sicilNo}${cihazKodu.isNotEmpty ? '_$cihazKodu' : ''}_$tarihStr.docx',
         allowedExtensions: ['docx'],
         type: FileType.custom,
       );
 
       if (dosyaYolu != null) {
-        // Python script'ini çalıştır
         final pythonResult = await Process.run('python', [
           'c:\\StokTkp\\scripts\\generate_docx.py',
           '--output', dosyaYolu,
@@ -265,16 +126,15 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
           '--marka-model', markaModel,
           '--kategori-adi', kategoriAdi,
           '--adet', '1',
-          '--not', _aciklamaController.text.trim(),
+          '--not', aciklamaController.text.trim(),
           '--logo-path', 'c:\\StokTkp\\assets\\images\\celikel_logo.jpg',
-          '--islem-turu', _islemTuru,
+          '--islem-turu', islemTuru.value,
         ]);
 
         if (pythonResult.exitCode != 0) {
           throw Exception(pythonResult.stderr);
         }
 
-        // Get.dialog context'e bağlı değil, ekran kapansa bile çalışır
         Get.dialog(
           AlertDialog(
             backgroundColor: AppColors.bgCard,
@@ -305,13 +165,119 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
         );
       }
     } catch (e) {
-      Get.snackbar('Uyarı', 'Tutanak oluşturulamadı: $e',
-          backgroundColor: AppColors.warning, colorText: Colors.white);
+      Get.snackbar('Uyarı', 'Tutanak oluşturulamadı: $e', backgroundColor: AppColors.warning, colorText: Colors.white);
     }
+  }
+
+  void islemiTamamla() async {
+    if (formKey.currentState!.validate() && secilenCihaz.value != null) {
+      isSubmitting.value = true;
+
+      try {
+        final zimmetId = secilenCihaz.value!['zimmet_id'];
+        final cihaz = secilenCihaz.value!['tbl_cihaz'];
+        final cihazId = cihaz['cihaz_id'];
+        final kullaniciId = secilenCihaz.value!['kullanici_id'];
+        final aciklama = aciklamaController.text.trim();
+        final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
+
+        final success = await _zimmetController.iadeAl(
+          zimmetId: zimmetId,
+          cihazId: cihazId,
+          kullaniciId: kullaniciId,
+          islemTuru: islemTuru.value,
+          aciklama: aciklama,
+          itId: itId,
+        );
+
+        isSubmitting.value = false;
+
+        if (success) {
+          Get.find<CihazController>().fetchCihazlar();
+          Get.find<CihazController>().fetchStats();
+
+          final cihazKodu = cihaz['cihaz_kodu'] ?? '';
+          String islemMetni = islemTuru.value == 'saglam_iade'
+              ? 'sağlam olarak depoya iade alındı'
+              : 'arızalı olarak Arıza Deposu\'na gönderildi';
+
+          Get.back();
+          Get.snackbar(
+            'Başarılı',
+            '$cihazKodu kodlu cihaz $islemMetni.',
+            backgroundColor: islemTuru.value == 'saglam_iade' ? AppColors.success : AppColors.warning,
+            colorText: islemTuru.value == 'saglam_iade' ? Colors.white : AppColors.celikelDarkest,
+            icon: Icon(
+              islemTuru.value == 'saglam_iade' ? Icons.check_circle_outline : Icons.build_circle_outlined,
+              color: islemTuru.value == 'saglam_iade' ? Colors.white : AppColors.celikelDarkest,
+            ),
+            mainButton: TextButton(
+              onPressed: () => iadeBelgesiOlustur(cihaz: cihaz, kullaniciId: kullaniciId),
+              child: Text('Tutanak Oluştur', style: TextStyle(color: islemTuru.value == 'saglam_iade' ? Colors.white : AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
+            ),
+            duration: const Duration(seconds: 4),
+          );
+        }
+      } catch (e) {
+        isSubmitting.value = false;
+        Get.snackbar('Hata', 'Hata: $e', backgroundColor: AppColors.error, colorText: Colors.white);
+      }
+    } else if (secilenCihaz.value == null) {
+      Get.snackbar('Uyarı', 'Lütfen iade/arıza alınacak bir cihaz seçin.', backgroundColor: AppColors.error, colorText: Colors.white);
+    }
+  }
+}
+
+class IadeArizaAlScreen extends StatelessWidget {
+  const IadeArizaAlScreen({super.key});
+
+  Widget _buildRadioOption({
+    required IadeArizaAlController controller,
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color activeColor,
+  }) {
+    return Obx(() {
+      final isSelected = controller.islemTuru.value == value;
+      return GestureDetector(
+        onTap: () => controller.islemTuru.value = value,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          decoration: BoxDecoration(
+            color: isSelected ? activeColor.withValues(alpha: 0.15) : AppColors.bgCard,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected ? activeColor : AppColors.celikelGold.withValues(alpha: 0.2),
+              width: isSelected ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: isSelected ? activeColor : AppColors.textSecondary, size: 28),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  color: isSelected ? activeColor : AppColors.textSecondary,
+                  fontSize: 13,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(IadeArizaAlController());
+
     return Scaffold(
       backgroundColor: AppColors.bgDark,
       appBar: AppBar(
@@ -320,16 +286,10 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
         centerTitle: true,
         title: const Text(
           'İade / Arıza Kaydı',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w600),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.celikelGold, size: 20),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.celikelGold, size: 20),
           onPressed: () => Get.back(),
         ),
       ),
@@ -338,38 +298,30 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
           const Positioned.fill(child: AnimatedParticleBackground()),
           SafeArea(
             child: FadeTransition(
-              opacity: _fadeAnim,
+              opacity: controller.fadeAnim,
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.all(24.0),
                 child: Form(
-                  key: _formKey,
+                  key: controller.formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Bilgi Kartı
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: AppColors.bgCard,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: AppColors.celikelGold
-                                  .withValues(alpha: 0.3)),
+                          border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
                         ),
                         child: const Row(
                           children: [
-                            Icon(Icons.assignment_return_outlined,
-                                color: AppColors.celikelGold),
+                            Icon(Icons.assignment_return_outlined, color: AppColors.celikelGold),
                             SizedBox(width: 12),
                             Expanded(
                               child: Text(
                                 'Personelin üzerindeki cihazı sağlam iade alabilir veya arızalı olarak servise gönderebilirsiniz.',
-                                style: TextStyle(
-                                    fontFamily: 'Inter',
-                                    color: AppColors.textSecondary,
-                                    fontSize: 13,
-                                    height: 1.4),
+                                style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13, height: 1.4),
                               ),
                             ),
                           ],
@@ -377,238 +329,142 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
                       ),
                       const SizedBox(height: 28),
 
-                      // Sicil No Sorgulama
-                      const Text(
-                        'Personel Sorgulama',
-                        style: TextStyle(
-                            fontFamily: 'Inter',
-                            color: AppColors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600),
-                      ),
+                      const Text('Personel Sorgulama', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
                             child: CustomTextField(
-                              controller: _sicilController,
+                              controller: controller.sicilController,
                               label: 'Sicil No',
                               hint: 'Personel Sicil No (Örn: 12345)',
                               prefixIcon: Icons.badge_outlined,
                               keyboardType: TextInputType.number,
                               textInputAction: TextInputAction.search,
-                              onFieldSubmitted: (_) => _sicilNoSorgula(),
+                              onFieldSubmitted: (_) => controller.sicilNoSorgula(),
                               validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Zorunlu alan';
-                                }
+                                if (value == null || value.isEmpty) return 'Zorunlu alan';
                                 return null;
                               },
                             ),
                           ),
                           const SizedBox(width: 12),
-                          // Sorgula Butonu
                           Container(
                             margin: const EdgeInsets.only(top: 24),
-                            height: 52,
-                            width: 52,
-                            decoration: BoxDecoration(
-                              gradient: AppColors.buttonGradient,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: _isLoading
-                                ? const Padding(
-                                    padding: EdgeInsets.all(14.0),
-                                    child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2),
-                                  )
-                                : IconButton(
-                                    icon: const Icon(Icons.search_rounded,
-                                        color: AppColors.celikelDarkest),
-                                    onPressed: _sicilNoSorgula,
-                                  ),
+                            height: 52, width: 52,
+                            decoration: BoxDecoration(gradient: AppColors.buttonGradient, borderRadius: BorderRadius.circular(12)),
+                            child: Obx(() => controller.isLoading.value
+                                ? const Padding(padding: EdgeInsets.all(14.0), child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2))
+                                : IconButton(icon: const Icon(Icons.search_rounded, color: AppColors.celikelDarkest), onPressed: controller.sicilNoSorgula)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 24),
 
-                      // Cihaz Seçimi (Eğer cihazlar yüklendiyse göster)
-                      if (_kullaniciCihazlari.isNotEmpty) ...[
-                        const Text(
-                          'İade Alınacak Cihaz',
-                          style: TextStyle(
-                              fontFamily: 'Inter',
-                              color: AppColors.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.bgInput,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                                color: AppColors.celikelGold
-                                    .withValues(alpha: 0.3)),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<Map<String, dynamic>>(
-                              value: _secilenCihaz,
-                              isExpanded: true,
-                              hint: const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 16),
-                                child: Text(
-                                  'Zimmetli Cihazlardan Seçin...',
-                                  style: TextStyle(
-                                      fontFamily: 'Inter',
-                                      color: AppColors.textHint,
-                                      fontSize: 15),
+                      Obx(() {
+                        if (controller.kullaniciCihazlari.isNotEmpty) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('İade Alınacak Cihaz', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 12),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: AppColors.bgInput,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
                                 ),
-                              ),
-                              dropdownColor: AppColors.bgCard,
-                              icon: const Padding(
-                                padding: EdgeInsets.only(right: 16),
-                                child: Icon(Icons.keyboard_arrow_down_rounded,
-                                    color: AppColors.textHint),
-                              ),
-                              items: _kullaniciCihazlari.map((zimmet) {
-                                final cihaz = zimmet['tbl_cihaz'];
-                                return DropdownMenuItem<Map<String, dynamic>>(
-                                  value: zimmet,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16),
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.devices_outlined,
-                                            size: 18,
-                                            color: AppColors.celikelGold),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            '${cihaz['cihaz_kodu']} - ${cihaz['marka_model']}',
-                                            style: const TextStyle(
-                                                fontFamily: 'Inter',
-                                                color: AppColors.textPrimary,
-                                                fontSize: 14),
-                                            overflow: TextOverflow.ellipsis,
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<Map<String, dynamic>>(
+                                    value: controller.secilenCihaz.value,
+                                    isExpanded: true,
+                                    hint: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 16),
+                                      child: Text('Zimmetli Cihazlardan Seçin...', style: TextStyle(fontFamily: 'Inter', color: AppColors.textHint, fontSize: 15)),
+                                    ),
+                                    dropdownColor: AppColors.bgCard,
+                                    icon: const Padding(padding: EdgeInsets.only(right: 16), child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint)),
+                                    items: controller.kullaniciCihazlari.map((zimmet) {
+                                      final cihaz = zimmet['tbl_cihaz'];
+                                      return DropdownMenuItem<Map<String, dynamic>>(
+                                        value: zimmet,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                                          child: Row(
+                                            children: [
+                                              const Icon(Icons.devices_outlined, size: 18, color: AppColors.celikelGold),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Text(
+                                                  '${cihaz['cihaz_kodu']} - ${cihaz['marka_model']}',
+                                                  style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ],
+                                      );
+                                    }).toList(),
+                                    onChanged: (value) => controller.secilenCihaz.value = value,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+
+                              const Text('İşlem Türü', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(child: _buildRadioOption(controller: controller, title: 'Sağlam İade', value: 'saglam_iade', icon: Icons.check_circle_outline, activeColor: AppColors.success)),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: _buildRadioOption(controller: controller, title: 'Arızalı İade', value: 'arizali_iade', icon: Icons.build_circle_outlined, activeColor: AppColors.warning)),
+                                ],
+                              ),
+                              const SizedBox(height: 24),
+
+                              const Text('Açıklama / Arıza Sebebi', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 12),
+                              CustomTextField(
+                                controller: controller.aciklamaController,
+                                label: 'Açıklama',
+                                hint: controller.islemTuru.value == 'saglam_iade' ? 'Cihazın durumu hakkında notlar...' : 'Arıza belirtilerini detaylıca yazın...',
+                                prefixIcon: Icons.notes_rounded,
+                              ),
+
+                              const SizedBox(height: 40),
+
+                              SizedBox(
+                                width: double.infinity,
+                                height: 56,
+                                child: ElevatedButton(
+                                  onPressed: controller.isSubmitting.value ? null : controller.islemiTamamla,
+                                  style: ElevatedButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                  child: Ink(
+                                    decoration: BoxDecoration(
+                                      color: controller.islemTuru.value == 'saglam_iade' ? AppColors.success : AppColors.warning,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      child: controller.isSubmitting.value
+                                          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 3))
+                                          : Text(
+                                              controller.islemTuru.value == 'saglam_iade' ? 'SAĞLAM OLARAK İADE AL' : 'ARIZALI OLARAK İADE AL',
+                                              style: const TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.celikelDarkest, letterSpacing: 1.0),
+                                            ),
                                     ),
                                   ),
-                                );
-                              }).toList(),
-                              onChanged: (value) {
-                                setState(() {
-                                  _secilenCihaz = value;
-                                });
-                              },
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
-                        // İşlem Türü (Sağlam İade / Arızalı İade)
-                        const Text(
-                          'İşlem Türü',
-                          style: TextStyle(
-                              fontFamily: 'Inter',
-                              color: AppColors.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildRadioOption(
-                                title: 'Sağlam İade',
-                                value: 'saglam_iade',
-                                icon: Icons.check_circle_outline,
-                                activeColor: AppColors.success,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _buildRadioOption(
-                                title: 'Arızalı İade',
-                                value: 'arizali_iade',
-                                icon: Icons.build_circle_outlined,
-                                activeColor: AppColors.warning,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-
-                        // Açıklama
-                        const Text(
-                          'Açıklama / Arıza Sebebi',
-                          style: TextStyle(
-                              fontFamily: 'Inter',
-                              color: AppColors.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 12),
-                        CustomTextField(
-                          controller: _aciklamaController,
-                          label: 'Açıklama',
-                          hint: _islemTuru == 'saglam_iade'
-                              ? 'Cihazın durumu hakkında notlar...'
-                              : 'Arıza belirtilerini detaylıca yazın...',
-                          prefixIcon: Icons.notes_rounded,
-                        ),
-
-                        const SizedBox(height: 40),
-
-                        // Kaydet Butonu
-                        SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: ElevatedButton(
-                            onPressed: _isSubmitting ? null : _islemiTamamla,
-                            style: ElevatedButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Ink(
-                              decoration: BoxDecoration(
-                                color: _islemTuru == 'saglam_iade'
-                                    ? AppColors.success
-                                    : AppColors.warning,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Container(
-                                alignment: Alignment.center,
-                                child: _isSubmitting
-                                    ? const SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                          color: AppColors.celikelDarkest,
-                                          strokeWidth: 3,
-                                        ),
-                                      )
-                                    : Text(
-                                        _islemTuru == 'saglam_iade'
-                                            ? 'SAĞLAM OLARAK İADE AL'
-                                            : 'ARIZALI OLARAK İADE AL',
-                                        style: const TextStyle(
-                                          fontFamily: 'Inter',
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.celikelDarkest,
-                                          letterSpacing: 1.0,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                            ],
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
                     ],
                   ),
                 ),
@@ -616,54 +472,6 @@ class _IadeArizaAlScreenState extends State<IadeArizaAlScreen>
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // Özel Radio Buton Tasarımı
-  Widget _buildRadioOption({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color activeColor,
-  }) {
-    final isSelected = _islemTuru == value;
-
-    return GestureDetector(
-      onTap: () => setState(() => _islemTuru = value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? activeColor.withValues(alpha: 0.15)
-              : AppColors.bgCard,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected
-                ? activeColor
-                : AppColors.celikelGold.withValues(alpha: 0.2),
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon,
-                color: isSelected ? activeColor : AppColors.textSecondary,
-                size: 28),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: TextStyle(
-                fontFamily: 'Inter',
-                color: isSelected ? activeColor : AppColors.textSecondary,
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -6,382 +6,281 @@ import '../controllers/depo_kategori_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
-/// Cihaz / Ürün Düzenleme Ekranı.
-/// IT Yetkilileri envanterdeki mevcut cihazların (kod, marka, kategori, depo ve durum) bilgilerini günceller.
-class UrunDuzenleScreen extends StatefulWidget {
+class UrunDuzenleController extends GetxController with GetSingleTickerProviderStateMixin {
+  final Map<String, dynamic> cihaz;
+  
+  UrunDuzenleController({required this.cihaz});
+
+  final formKey = GlobalKey<FormState>();
+  final cihazKoduController = TextEditingController();
+  final markaModelController = TextEditingController();
+  final yeniKategoriAdiController = TextEditingController();
+
+  final _cihazController = Get.find<CihazController>();
+  late final DepoKategoriController _depoKategoriController;
+
+  final kategoriler = <Map<String, dynamic>>[].obs;
+  final depolar = <Map<String, dynamic>>[].obs;
+
+  final secilenKategori = Rxn<Map<String, dynamic>>();
+  final secilenDepo = Rxn<Map<String, dynamic>>();
+  final secilenDurum = 'Normal'.obs;
+
+  final isLoading = true.obs;
+  final isSubmitting = false.obs;
+  
+  final isSavingKategori = false.obs;
+  final seciliYeniKategoriTuru = 'Sarf Malzeme'.obs;
+
+  late AnimationController animController;
+  late Animation<double> fadeAnim;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _depoKategoriController = Get.put(DepoKategoriController());
+
+    String currentCode = cihaz['cihaz_kodu'] ?? '';
+    if (!currentCode.toUpperCase().startsWith('CLK-')) {
+      currentCode = 'CLK-${currentCode.toUpperCase().replaceAll('CLK-', '')}';
+    }
+    cihazKoduController.text = currentCode.toUpperCase();
+    markaModelController.text = cihaz['marka_model'] ?? '';
+    secilenDurum.value = cihaz['durum'] ?? 'Normal';
+
+    animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: animController, curve: Curves.easeOut),
+    );
+    animController.forward();
+    
+    Future.microtask(() => formVerileriniGetir());
+  }
+
+  @override
+  void onClose() {
+    cihazKoduController.dispose();
+    markaModelController.dispose();
+    yeniKategoriAdiController.dispose();
+    animController.dispose();
+    super.onClose();
+  }
+
+  Future<void> formVerileriniGetir() async {
+    try {
+      await _depoKategoriController.verileriYukle();
+      kategoriler.assignAll(_depoKategoriController.kategoriler);
+      depolar.assignAll(_depoKategoriController.depolar);
+
+      final currentKategoriId = cihaz['kategori_id'];
+      if (currentKategoriId != null && kategoriler.isNotEmpty) {
+        secilenKategori.value = kategoriler.firstWhere(
+          (kat) => kat['kategori_id'] == currentKategoriId,
+          orElse: () => kategoriler.first,
+        );
+      } else if (kategoriler.isNotEmpty) {
+        secilenKategori.value = kategoriler.first;
+      }
+
+      final currentDepoId = cihaz['bulundugu_depo_id'] ?? cihaz['depo_id'];
+      if (currentDepoId != null && depolar.isNotEmpty) {
+        secilenDepo.value = depolar.firstWhere(
+          (depo) => depo['depo_id'] == currentDepoId,
+          orElse: () => depolar.first,
+        );
+      } else if (depolar.isNotEmpty) {
+        secilenDepo.value = depolar.first;
+      }
+
+      isLoading.value = false;
+    } catch (e) {
+      isLoading.value = false;
+      Get.snackbar(
+        'Hata',
+        'Form seçenekleri yüklenirken hata oluştu: $e',
+        backgroundColor: AppColors.error,
+        colorText: Colors.white,
+      );
+    }
+  }
+
+  void yeniKategoriEkleDialog() {
+    yeniKategoriAdiController.clear();
+    seciliYeniKategoriTuru.value = 'Sarf Malzeme';
+    isSavingKategori.value = false;
+
+    Get.dialog(
+      AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
+        ),
+        title: const Text(
+          'Yeni Kategori Ekle',
+          style: TextStyle(
+            fontFamily: 'Inter',
+            color: AppColors.textPrimary,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Eklemek istediğiniz kategori adını ve türünü girin:',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                color: AppColors.textSecondary,
+                fontSize: 13,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            CustomTextField(
+              controller: yeniKategoriAdiController,
+              label: 'Kategori Adı',
+              hint: 'Örn: Defter, Kırtasiye, Kitap',
+              prefixIcon: Icons.category_outlined,
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Kategori Türü',
+              style: TextStyle(
+                fontFamily: 'Inter',
+                color: AppColors.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppColors.bgInput,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
+              ),
+              alignment: Alignment.center,
+              child: Obx(() => DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: seciliYeniKategoriTuru.value,
+                  dropdownColor: AppColors.bgCard,
+                  isExpanded: true,
+                  icon: const Padding(
+                    padding: EdgeInsets.only(right: 16),
+                    child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Donanım', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Donanım (PC, Monitör vb.)', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)))),
+                    DropdownMenuItem(value: 'Sarf Malzeme', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Sarf Malzeme (Defter, Kalem vb.)', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)))),
+                    DropdownMenuItem(value: 'Yazılım', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Yazılım (Lisans vb.)', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)))),
+                    DropdownMenuItem(value: 'Diğer', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Diğer Malzemeler', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)))),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) seciliYeniKategoriTuru.value = val;
+                  },
+                ),
+              )),
+            ),
+          ],
+        ),
+        actions: [
+          Obx(() => TextButton(
+            onPressed: isSavingKategori.value ? null : () => Get.back(),
+            child: const Text('İptal', style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary)),
+          )),
+          Obx(() => ElevatedButton(
+            onPressed: isSavingKategori.value ? null : () => _kategoriKaydet(yeniKategoriAdiController.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.celikelGold,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: isSavingKategori.value
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2))
+                : const Text('Ekle', style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelDarkest, fontWeight: FontWeight.bold)),
+          )),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _kategoriKaydet(String ad) async {
+    if (ad.isEmpty) {
+      Get.snackbar('Hata', 'Lütfen geçerli bir kategori adı girin.', backgroundColor: AppColors.error, colorText: Colors.white);
+      return;
+    }
+    
+    isSavingKategori.value = true;
+    try {
+      final success = await _depoKategoriController.kategoriEkle(ad, seciliYeniKategoriTuru.value);
+      if (success) {
+        await formVerileriniGetir();
+        final found = kategoriler.where((k) => k['kategori_adi'].toString().toLowerCase() == ad.toLowerCase());
+        if (found.isNotEmpty) secilenKategori.value = found.first;
+        
+        Get.back();
+      }
+    } catch (e) {
+      Get.snackbar('Hata', 'Kategori eklenirken hata: $e', backgroundColor: AppColors.error, colorText: Colors.white);
+    } finally {
+      isSavingKategori.value = false;
+    }
+  }
+
+  void urunGuncelle() async {
+    if (formKey.currentState!.validate()) {
+      isSubmitting.value = true;
+
+      final cihazKodu = cihazKoduController.text.trim();
+      final markaModel = markaModelController.text.trim();
+
+      try {
+        final authController = Get.find<AuthController>();
+        final itId = authController.kullanici.value!['kullanici_id'];
+
+        await _cihazController.cihazGuncelle(
+          cihazId: cihaz['cihaz_id'],
+          cihazKodu: cihazKodu,
+          markaModel: markaModel,
+          durum: secilenDurum.value,
+          kategoriId: secilenKategori.value!['kategori_id'],
+          depoId: secilenDepo.value!['depo_id'],
+          itId: itId,
+        );
+
+        isSubmitting.value = false;
+        
+        Get.snackbar(
+          'Başarılı', 
+          'Cihaz bilgileri başarıyla güncellendi!',
+          backgroundColor: AppColors.success, 
+          colorText: Colors.white,
+          icon: const Icon(Icons.check_circle_outline, color: Colors.white),
+        );
+        Get.back(result: true);
+      } catch (e) {
+        isSubmitting.value = false;
+        Get.snackbar('Hata', 'Kayıt güncellenirken hata: $e', backgroundColor: AppColors.error, colorText: Colors.white);
+      }
+    }
+  }
+}
+
+class UrunDuzenleScreen extends StatelessWidget {
   final Map<String, dynamic> cihaz;
 
   const UrunDuzenleScreen({super.key, required this.cihaz});
 
   @override
-  State<UrunDuzenleScreen> createState() => _UrunDuzenleScreenState();
-}
-
-class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
-    with SingleTickerProviderStateMixin {
-  final _formKey = GlobalKey<FormState>();
-  final TextEditingController _cihazKoduController = TextEditingController();
-  final TextEditingController _markaModelController = TextEditingController();
-
-  final CihazController _cihazController = Get.find<CihazController>();
-  final DepoKategoriController _depoKategoriController = Get.put(DepoKategoriController());
-
-  List<Map<String, dynamic>> _kategoriler = [];
-  List<Map<String, dynamic>> _depolar = [];
-
-  Map<String, dynamic>? _secilenKategori;
-  Map<String, dynamic>? _secilenDepo;
-  String _secilenDurum = 'Normal'; // 'Normal', 'Arızalı', 'Hurda', 'Zimmetli'
-
-  bool _isLoading = true;
-  bool _isSubmitting = false;
-
-  late AnimationController _animController;
-  late Animation<double> _fadeAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    String currentCode = widget.cihaz['cihaz_kodu'] ?? '';
-    if (!currentCode.toUpperCase().startsWith('CLK-')) {
-      currentCode = 'CLK-${currentCode.toUpperCase().replaceAll('CLK-', '')}';
-    }
-    _cihazKoduController.text = currentCode.toUpperCase();
-    _markaModelController.text = widget.cihaz['marka_model'] ?? '';
-    _secilenDurum = widget.cihaz['durum'] ?? 'Normal';
-
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animController, curve: Curves.easeOut),
-    );
-    _animController.forward();
-    // Build tamamlandıktan sonra form verilerini yükle
-    WidgetsBinding.instance.addPostFrameCallback((_) => _formVerileriniGetir());
-  }
-
-  @override
-  void dispose() {
-    _cihazKoduController.dispose();
-    _markaModelController.dispose();
-    _animController.dispose();
-    super.dispose();
-  }
-
-  /// Veritabanındaki aktif kategori (`tbl_kategori`) ve depoları (`tbl_depo`) asenkron olarak çeker.
-  Future<void> _formVerileriniGetir() async {
-    try {
-      await _depoKategoriController.verileriYukle();
-
-      if (mounted) {
-        setState(() {
-          _kategoriler = List<Map<String, dynamic>>.from(_depoKategoriController.kategoriler);
-          _depolar = List<Map<String, dynamic>>.from(_depoKategoriController.depolar);
-
-          // Mevcut kategori değerini eşleştir
-          final currentKategoriId = widget.cihaz['kategori_id'];
-          if (currentKategoriId != null && _kategoriler.isNotEmpty) {
-            _secilenKategori = _kategoriler.firstWhere(
-              (kat) => kat['kategori_id'] == currentKategoriId,
-              orElse: () => _kategoriler.first,
-            );
-          } else if (_kategoriler.isNotEmpty) {
-            _secilenKategori = _kategoriler.first;
-          }
-
-          // Mevcut depo değerini eşleştir
-          final currentDepoId = widget.cihaz['bulundugu_depo_id'] ?? widget.cihaz['depo_id'];
-          if (currentDepoId != null && _depolar.isNotEmpty) {
-            _secilenDepo = _depolar.firstWhere(
-              (depo) => depo['depo_id'] == currentDepoId,
-              orElse: () => _depolar.first,
-            );
-          } else if (_depolar.isNotEmpty) {
-            _secilenDepo = _depolar.first;
-          }
-
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Form seçenekleri yüklenirken hata oluştu: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-    }
-  }
-
-  /// Yeni bir kategori eklemek için pop-up pencere açar.
-  void _yeniKategoriEkleDialog() {
-    final nameController = TextEditingController();
-    String selectedType = 'Sarf Malzeme';
-    bool isSaving = false;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: AppColors.bgCard,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: AppColors.celikelGold.withValues(alpha: 0.2)),
-              ),
-              title: const Text(
-                'Yeni Kategori Ekle',
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  color: AppColors.textPrimary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Eklemek istediğiniz kategori adını ve türünü girin:',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Kategori Adı Girişi
-                  CustomTextField(
-                    controller: nameController,
-                    label: 'Kategori Adı',
-                    hint: 'Örn: Defter, Kırtasiye, Kitap',
-                    prefixIcon: Icons.category_outlined,
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Kategori Türü Seçimi
-                  const Text(
-                    'Kategori Türü',
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: AppColors.bgInput,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
-                    ),
-                    alignment: Alignment.center,
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedType,
-                        dropdownColor: AppColors.bgCard,
-                        isExpanded: true,
-                        icon: const Padding(
-                          padding: EdgeInsets.only(right: 16),
-                          child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'Donanım',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Donanım (PC, Monitör, Yazıcı vb.)',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Sarf Malzeme',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Sarf Malzeme (Kırtasiye, Defter, Kalem vb.)',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Yazılım',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Yazılım (Lisans, OS, Tool vb.)',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Diğer',
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text('Diğer Malzemeler',
-                                  style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
-                            ),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() => selectedType = val);
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving ? null : () => Get.back(),
-                  child: const Text(
-                    'İptal',
-                    style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary),
-                  ),
-                ),
-                ElevatedButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          final name = nameController.text.trim();
-                          if (name.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Lütfen geçerli bir kategori adı girin.'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
-                            return;
-                          }
-
-                          setDialogState(() => isSaving = true);
-                          try {
-                            final success = await _depoKategoriController.kategoriEkle(name, selectedType);
-                            if (success) {
-                              await _formVerileriniGetir();
-                              if (mounted) {
-                                setState(() {
-                                  final found = _kategoriler.where((k) => k['kategori_adi'].toString().toLowerCase() == name.toLowerCase());
-                                  if (found.isNotEmpty) {
-                                    _secilenKategori = found.first;
-                                  }
-                                });
-                                Get.back();
-                              }
-                            } else {
-                              setDialogState(() => isSaving = false);
-                            }
-                          } catch (e) {
-                            setDialogState(() => isSaving = false);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Kategori eklenirken hata: $e'),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
-                            }
-                          }
-                        },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.celikelGold,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 2),
-                        )
-                      : const Text(
-                          'Ekle',
-                          style: TextStyle(fontFamily: 'Inter', color: AppColors.celikelDarkest, fontWeight: FontWeight.bold),
-                        ),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  /// Cihaz bilgilerini güncelleyerek veritabanına yansıtan fonksiyon.
-  Future<void> _urunGuncelle() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() => _isSubmitting = true);
-
-      final cihazKodu = _cihazKoduController.text.trim();
-      final markaModel = _markaModelController.text.trim();
-
-      try {
-        final itId = Get.find<AuthController>().kullanici.value!['kullanici_id'];
-
-        await _cihazController.cihazGuncelle(
-          cihazId: widget.cihaz['cihaz_id'],
-          cihazKodu: cihazKodu,
-          markaModel: markaModel,
-          durum: _secilenDurum,
-          kategoriId: _secilenKategori!['kategori_id'],
-          depoId: _secilenDepo!['depo_id'],
-          itId: itId,
-        );
-
-        if (mounted) {
-          setState(() => _isSubmitting = false);
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline, color: AppColors.success),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Cihaz bilgileri başarıyla güncellendi!',
-                      style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: AppColors.bgCard,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: AppColors.success.withValues(alpha: 0.5)),
-              ),
-            ),
-          );
-
-          Get.back(result: true); // Değişiklik oldu sinyali (true) ile kapat
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() => _isSubmitting = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Kayıt güncellenirken hata: $e', style: const TextStyle(fontFamily: 'Inter')),
-              backgroundColor: AppColors.error,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final bool isZimmetli = _secilenDurum.toLowerCase() == 'zimmetli';
+    // Controller unique for each edit, to avoid state bleed if pushed multiple times
+    final controller = Get.put(UrunDuzenleController(cihaz: cihaz), tag: cihaz['cihaz_id']?.toString());
 
     return Scaffold(
       backgroundColor: AppColors.bgDark,
@@ -391,36 +290,35 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
         centerTitle: true,
         title: const Text(
           'Cihaz Bilgilerini Düzenle',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            color: AppColors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w600),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.celikelGold, size: 20),
-          onPressed: () => Get.back(),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.celikelGold, size: 20),
+          onPressed: () {
+            Get.delete<UrunDuzenleController>(tag: cihaz['cihaz_id']?.toString());
+            Get.back();
+          },
         ),
       ),
       body: Stack(
         children: [
           const Positioned.fill(child: AnimatedParticleBackground()),
-          _isLoading
+          Obx(() {
+            final isZimmetli = controller.secilenDurum.value.toLowerCase() == 'zimmetli';
+
+            return controller.isLoading.value
               ? const Center(child: CircularProgressIndicator(color: AppColors.celikelGold))
               : SafeArea(
                   child: FadeTransition(
-                    opacity: _fadeAnim,
+                    opacity: controller.fadeAnim,
                     child: SingleChildScrollView(
                       physics: const BouncingScrollPhysics(),
                       padding: const EdgeInsets.all(24.0),
                       child: Form(
-                        key: _formKey,
+                        key: controller.formKey,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Zimmet Kilidi / Bilgi Paneli
                             if (isZimmetli)
                               Container(
                                 margin: const EdgeInsets.only(bottom: 24),
@@ -428,8 +326,7 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                 decoration: BoxDecoration(
                                   color: AppColors.info.withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                      color: AppColors.info.withValues(alpha: 0.4)),
+                                  border: Border.all(color: AppColors.info.withValues(alpha: 0.4)),
                                 ),
                                 child: const Row(
                                   children: [
@@ -438,11 +335,7 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                     Expanded(
                                       child: Text(
                                         'Bu cihaz bir personele zimmetlidir. Cihazın durumunu değiştirmek için lütfen önce zimmet iadesi alın.',
-                                        style: TextStyle(
-                                            fontFamily: 'Inter',
-                                            color: AppColors.textPrimary,
-                                            fontSize: 13,
-                                            height: 1.4),
+                                        style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 13, height: 1.4),
                                       ),
                                     ),
                                   ],
@@ -455,8 +348,7 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                 decoration: BoxDecoration(
                                   color: AppColors.bgCard,
                                   borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                      color: AppColors.celikelGold.withValues(alpha: 0.3)),
+                                  border: Border.all(color: AppColors.celikelGold.withValues(alpha: 0.3)),
                                 ),
                                 child: const Row(
                                   children: [
@@ -465,28 +357,17 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                     Expanded(
                                       child: Text(
                                         'Envanterdeki bu cihazın seri numarasını, marka modelini, kategorisini, konumunu veya stok durumunu güncelleyin.',
-                                        style: TextStyle(
-                                            fontFamily: 'Inter',
-                                            color: AppColors.textSecondary,
-                                            fontSize: 13,
-                                            height: 1.4),
+                                        style: TextStyle(fontFamily: 'Inter', color: AppColors.textSecondary, fontSize: 13, height: 1.4),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
 
-                            // Cihaz Kodu Giriş Alanı
-                            const Text(
-                              'Cihaz Seri/Barkod Kodu',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: AppColors.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600),
-                            ),
+                            const Text('Cihaz Seri/Barkod Kodu', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 12),
                             CustomTextField(
-                              controller: _cihazKoduController,
+                              controller: controller.cihazKoduController,
                               label: 'Cihaz Kodu',
                               hint: 'Örn: CLK-MON-001',
                               prefixIcon: Icons.qr_code_scanner_rounded,
@@ -502,40 +383,22 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                             ),
                             const SizedBox(height: 24),
 
-                            // Marka ve Model Giriş Alanı
-                            const Text(
-                              'Marka ve Model Bilgisi',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: AppColors.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600),
-                            ),
+                            const Text('Marka ve Model Bilgisi', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 12),
                             CustomTextField(
-                              controller: _markaModelController,
+                              controller: controller.markaModelController,
                               label: 'Marka / Model',
                               hint: 'Örn: Asus ROG Strix G16',
                               prefixIcon: Icons.devices_other_rounded,
                               textInputAction: TextInputAction.next,
                               validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return 'Lütfen marka ve model bilgisini yazın';
-                                }
+                                if (value == null || value.trim().isEmpty) return 'Lütfen marka ve model bilgisini yazın';
                                 return null;
                               },
                             ),
                             const SizedBox(height: 24),
 
-                            // Kategori Seçim Dropdown
-                            const Text(
-                              'Kategori',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: AppColors.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600),
-                            ),
+                            const Text('Kategori', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 12),
                             Row(
                               children: [
@@ -543,40 +406,27 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                   child: _buildDropdownContainer(
                                     child: DropdownButtonHideUnderline(
                                       child: DropdownButton<Map<String, dynamic>>(
-                                        value: _secilenKategori,
+                                        value: controller.secilenKategori.value,
                                         isExpanded: true,
                                         dropdownColor: AppColors.bgCard,
-                                        icon: const Padding(
-                                          padding: EdgeInsets.only(right: 16),
-                                          child: Icon(Icons.keyboard_arrow_down_rounded,
-                                              color: AppColors.textHint),
-                                        ),
-                                        items: _kategoriler.map((kat) {
+                                        icon: const Padding(padding: EdgeInsets.only(right: 16), child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint)),
+                                        items: controller.kategoriler.map((kat) {
                                           return DropdownMenuItem<Map<String, dynamic>>(
                                             value: kat,
                                             child: Padding(
                                               padding: const EdgeInsets.symmetric(horizontal: 16),
-                                              child: Text(
-                                                '${kat['kategori_adi']} (${kat['tur']})',
-                                                style: const TextStyle(
-                                                    fontFamily: 'Inter',
-                                                    color: AppColors.textPrimary,
-                                                    fontSize: 14),
-                                              ),
+                                              child: Text('${kat['kategori_adi']} (${kat['tur']})', style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
                                             ),
                                           );
                                         }).toList(),
-                                        onChanged: (value) {
-                                          setState(() => _secilenKategori = value);
-                                        },
+                                        onChanged: (value) => controller.secilenKategori.value = value,
                                       ),
                                     ),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
                                 Container(
-                                  height: 56,
-                                  width: 56,
+                                  height: 56, width: 56,
                                   decoration: BoxDecoration(
                                     color: AppColors.bgInput,
                                     borderRadius: BorderRadius.circular(14),
@@ -585,84 +435,50 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                   child: IconButton(
                                     icon: const Icon(Icons.add_rounded, color: AppColors.celikelGold, size: 28),
                                     tooltip: 'Yeni Kategori Ekle',
-                                    onPressed: _yeniKategoriEkleDialog,
+                                    onPressed: controller.yeniKategoriEkleDialog,
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 24),
 
-                            // Depo Seçim Dropdown
-                            const Text(
-                              'Konumlandırılacağı Depo',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: AppColors.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600),
-                            ),
+                            const Text('Konumlandırılacağı Depo', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 12),
                             _buildDropdownContainer(
                               child: DropdownButtonHideUnderline(
                                 child: DropdownButton<Map<String, dynamic>>(
-                                  value: _secilenDepo,
+                                  value: controller.secilenDepo.value,
                                   isExpanded: true,
                                   dropdownColor: AppColors.bgCard,
-                                  icon: const Padding(
-                                    padding: EdgeInsets.only(right: 16),
-                                    child: Icon(Icons.keyboard_arrow_down_rounded,
-                                        color: AppColors.textHint),
-                                  ),
-                                  items: _depolar.map((depo) {
+                                  icon: const Padding(padding: EdgeInsets.only(right: 16), child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint)),
+                                  items: controller.depolar.map((depo) {
                                     return DropdownMenuItem<Map<String, dynamic>>(
                                       value: depo,
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(horizontal: 16),
-                                        child: Text(
-                                          depo['depo_adi'] == 'Normal' ? 'Depoda (Merkez Depo)' : depo['depo_adi'],
-                                          style: const TextStyle(
-                                              fontFamily: 'Inter',
-                                              color: AppColors.textPrimary,
-                                              fontSize: 14),
-                                        ),
+                                        child: Text(depo['depo_adi'] == 'Normal' ? 'Depoda (Merkez Depo)' : depo['depo_adi'], style: const TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 14)),
                                       ),
                                     );
                                   }).toList(),
-                                  onChanged: (value) {
-                                    setState(() => _secilenDepo = value);
-                                  },
+                                  onChanged: (value) => controller.secilenDepo.value = value,
                                 ),
                               ),
                             ),
                             const SizedBox(height: 24),
 
-                            // Cihaz Durumu Dropdown
-                            const Text(
-                              'Cihazın Durumu',
-                              style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  color: AppColors.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600),
-                            ),
+                            const Text('Cihazın Durumu', style: TextStyle(fontFamily: 'Inter', color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 12),
                             _buildDropdownContainer(
                               child: DropdownButtonHideUnderline(
                                 child: DropdownButton<String>(
-                                  value: isZimmetli ? 'Zimmetli' : _secilenDurum,
+                                  value: isZimmetli ? 'Zimmetli' : controller.secilenDurum.value,
                                   isExpanded: true,
                                   dropdownColor: AppColors.bgCard,
-                                  icon: const Padding(
-                                    padding: EdgeInsets.only(right: 16),
-                                    child: Icon(Icons.keyboard_arrow_down_rounded,
-                                        color: AppColors.textHint),
-                                  ),
+                                  icon: const Padding(padding: EdgeInsets.only(right: 16), child: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textHint)),
                                   onChanged: isZimmetli
                                       ? null
                                       : (value) {
-                                          if (value != null) {
-                                            setState(() => _secilenDurum = value);
-                                          }
+                                          if (value != null) controller.secilenDurum.value = value;
                                         },
                                   items: isZimmetli
                                       ? const [
@@ -670,80 +486,36 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                                             value: 'Zimmetli',
                                             child: Padding(
                                               padding: EdgeInsets.symmetric(horizontal: 16),
-                                              child: Text('Zimmetli (Personel Üzerinde)',
-                                                  style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textSecondary)),
+                                              child: Text('Zimmetli (Personel Üzerinde)', style: TextStyle(fontFamily: 'Inter', fontSize: 14, color: AppColors.textSecondary)),
                                             ),
                                           )
                                         ]
                                       : const [
-                                          DropdownMenuItem(
-                                            value: 'Normal',
-                                            child: Padding(
-                                              padding: EdgeInsets.symmetric(horizontal: 16),
-                                              child: Text('Depoda (Kullanılabilir)',
-                                                  style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
-                                            ),
-                                          ),
-                                          DropdownMenuItem(
-                                            value: 'Arızalı',
-                                            child: Padding(
-                                              padding: EdgeInsets.symmetric(horizontal: 16),
-                                              child: Text('Arızalı (Bakım Lazım)',
-                                                  style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
-                                            ),
-                                          ),
-                                          DropdownMenuItem(
-                                            value: 'Hurda',
-                                            child: Padding(
-                                              padding: EdgeInsets.symmetric(horizontal: 16),
-                                              child: Text('Hurda (Kullanım Dışı)',
-                                                  style: TextStyle(fontFamily: 'Inter', fontSize: 14)),
-                                            ),
-                                          ),
+                                          DropdownMenuItem(value: 'Normal', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Depoda (Kullanılabilir)', style: TextStyle(fontFamily: 'Inter', fontSize: 14)))),
+                                          DropdownMenuItem(value: 'Arızalı', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Arızalı (Bakım Lazım)', style: TextStyle(fontFamily: 'Inter', fontSize: 14)))),
+                                          DropdownMenuItem(value: 'Hurda', child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Hurda (Kullanım Dışı)', style: TextStyle(fontFamily: 'Inter', fontSize: 14)))),
                                         ],
                                 ),
                               ),
                             ),
                             const SizedBox(height: 40),
 
-                            // Stok Güncelle Butonu
                             SizedBox(
                               width: double.infinity,
                               height: 56,
                               child: ElevatedButton(
-                                onPressed: _isSubmitting ? null : _urunGuncelle,
+                                onPressed: controller.isSubmitting.value ? null : controller.urunGuncelle,
                                 style: ElevatedButton.styleFrom(
                                   padding: EdgeInsets.zero,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                 ),
                                 child: Ink(
-                                  decoration: BoxDecoration(
-                                    gradient: AppColors.buttonGradient,
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
+                                  decoration: BoxDecoration(gradient: AppColors.buttonGradient, borderRadius: BorderRadius.circular(14)),
                                   child: Container(
                                     alignment: Alignment.center,
-                                    child: _isSubmitting
-                                        ? const SizedBox(
-                                            width: 24,
-                                            height: 24,
-                                            child: CircularProgressIndicator(
-                                              color: AppColors.celikelDarkest,
-                                              strokeWidth: 3,
-                                            ),
-                                          )
-                                        : const Text(
-                                            'DEĞİŞİKLİKLERİ KAYDET',
-                                            style: TextStyle(
-                                              fontFamily: 'Inter',
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.celikelDarkest,
-                                              letterSpacing: 1.2,
-                                            ),
-                                          ),
+                                    child: controller.isSubmitting.value
+                                        ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: AppColors.celikelDarkest, strokeWidth: 3))
+                                        : const Text('DEĞİŞİKLİKLERİ KAYDET', style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.celikelDarkest, letterSpacing: 1.2)),
                                   ),
                                 ),
                               ),
@@ -753,13 +525,13 @@ class _UrunDuzenleScreenState extends State<UrunDuzenleScreen>
                       ),
                     ),
                   ),
-                ),
+                );
+          }),
         ],
       ),
     );
   }
 
-  /// Dropdown stillerini TextField ile uyumlu hale getiren sarmalayıcı Container.
   Widget _buildDropdownContainer({required Widget child}) {
     return Container(
       height: 56,

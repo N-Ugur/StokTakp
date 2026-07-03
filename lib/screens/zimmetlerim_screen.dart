@@ -1,60 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:get/get.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../controllers/personel_controller.dart';
 
-class ZimmetlerimScreen extends StatefulWidget {
+class ZimmetlerimScreen extends StatelessWidget {
   final Map<String, dynamic> kullanici;
 
   const ZimmetlerimScreen({super.key, required this.kullanici});
 
-  @override
-  State<ZimmetlerimScreen> createState() => _ZimmetlerimScreenState();
-}
-
-class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
-  List<Map<String, dynamic>> _benimCihazlarim = [];
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    // Build tamamlandıktan sonra veri çek
-    WidgetsBinding.instance.addPostFrameCallback((_) => _zimmetleriGetir());
-  }
-
-  /// Supabase üzerinden, giriş yapmış personele ait aktif zimmet kayıtlarını
-  /// cihaz detayları (tbl_cihaz join) ile birlikte çeker.
-  Future<void> _zimmetleriGetir() async {
-    try {
-      // Supabase Query: tbl_zimmet tablosundan, kullanici_id'si eşleşen
-      // ve durumu 'Aktif' olan kayıtları cihaz bilgileriyle birlikte getir.
-      final response = await Supabase.instance.client
-          .from('tbl_zimmet')
-          .select('*, tbl_cihaz(*)')
-          .eq('kullanici_id', widget.kullanici['kullanici_id'])
-          .eq('durum', 'Aktif')
-          .order('verilis_tarihi', ascending: false); // En yeni zimmetten en eskiye sırala
-
-      if (mounted) {
-        setState(() {
-          _benimCihazlarim = List<Map<String, dynamic>>.from(response);
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Hata oluştu: $e')),
-        );
-      }
-    }
-  }
-
-  // İkon metnine göre IconData döndüren yardımcı metod
   IconData _getIconData(String iconName) {
     switch (iconName) {
       case 'laptop_mac':
@@ -76,6 +30,13 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final controller = Get.put(PersonelController());
+
+    // Fetch data when screen loads if needed, though PersonelController might have fetched it
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.fetchCihazlarim();
+    });
+
     return Scaffold(
       backgroundColor: AppColors.bgDark,
       appBar: AppBar(
@@ -94,21 +55,20 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded,
               color: AppColors.celikelGold, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Get.back(),
         ),
       ),
       body: Stack(
         children: [
-          // Arka plan efekti
           const Positioned.fill(child: AnimatedParticleBackground()),
           
-          _isLoading
+          Obx(() => controller.isLoading.value
               ? const Center(
                   child: CircularProgressIndicator(
                       color: AppColors.celikelGold))
-              : _benimCihazlarim.isEmpty
+              : controller.cihazlarim.isEmpty
                   ? _buildEmptyState()
-                  : _buildListView(),
+                  : _buildListView(controller)),
         ],
       ),
     );
@@ -152,16 +112,14 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
     );
   }
 
-  Widget _buildListView() {
+  Widget _buildListView(PersonelController controller) {
     return ListView.builder(
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 30),
-      itemCount: _benimCihazlarim.length,
+      itemCount: controller.cihazlarim.length,
       itemBuilder: (context, index) {
-        final zimmet = _benimCihazlarim[index];
+        final zimmet = controller.cihazlarim[index];
         final cihaz = zimmet['tbl_cihaz'] ?? {};
-        // İkon bilgisini MockData'da 'ikon' olarak tutmuştuk, DB'de tbl_cihaz'da tutmuyoruz.
-        // Kategori id'sine göre ikon belirleyebiliriz veya basitçe varsayılan ikon verebiliriz.
         final ikonData = _getIconData(cihaz['kategori_id'] == 1 ? 'laptop_mac' : 'devices_other_rounded');
 
         return Padding(
@@ -186,7 +144,6 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  // İkon Alanı
                   Container(
                     width: 54,
                     height: 54,
@@ -205,12 +162,10 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
                   ),
                   const SizedBox(width: 16),
                   
-                  // Detaylar
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Başlık ve Durum
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,7 +205,6 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
                         ),
                         const SizedBox(height: 6),
                         
-                        // Kod
                         Row(
                           children: [
                             const Icon(Icons.qr_code_2_rounded,
@@ -269,7 +223,6 @@ class _ZimmetlerimScreenState extends State<ZimmetlerimScreen> {
                         ),
                         const SizedBox(height: 6),
                         
-                        // Tarih
                         Row(
                           children: [
                             const Icon(Icons.calendar_today_rounded,
